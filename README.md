@@ -1,4 +1,4 @@
-# JPGE 社区
+#
 
 一个部署在 Cloudflare Workers 上的论坛，使用 D1（SQLite）存储云端数据，支持邮箱注册登录、议题、留言和管理员权限控制。
 
