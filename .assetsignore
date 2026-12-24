@@ -1,0 +1,13 @@
+src/
+schema.sql
+wrangler.jsonc
+README.md
+.assetsignore
+.dev.vars
+.dev.vars.example
+.env
+.env.*
+.testdeps/
+.git/
+node_modules/
+.wrangler/
