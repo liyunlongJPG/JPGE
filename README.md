@@ -1,6 +1,6 @@
-#
+# JPGE 社区
 
-一个部署在 Cloudflare Workers 上的论坛，使用 D1（SQLite）存储云端数据，支持邮箱注册登录、议题、留言和管理员权限控制。
+一个部署在 Cloudflare Workers 上的论坛，使用 D1（SQLite）存储云端数据，支持邮箱注册登录、议题、留言与多级回复、成员公开资料和管理员权限控制。
 
 线上地址：<https://jpgelcga.xyz/>
 
@@ -17,6 +17,7 @@ Cloudflare D1 数据库（jpge-forum）
 ```
 
 - `index.html`：论坛前端、独立账号管理页（`#/account`）及保留的「网站测试」功能。
+- 「网站测试」保留功能自检、交互测试和设备信息；旧版本地「最简论坛」已移除。
 - `src/worker.js`：REST API、注册登录、会话管理、账号资料、议题/留言业务与权限校验。
 - `schema.sql`：D1 表结构和索引。
 - `wrangler.jsonc`：Worker、静态资源和 D1 绑定配置。
@@ -29,6 +30,8 @@ Cloudflare D1 数据库（jpge-forum）
 - 登录后由服务端 `/api/auth/me` 返回账号角色，界面自动显示管理员标识及可用操作。
 - 管理员可关闭/重新开启议题；议题关闭后，普通成员和访客均不能留言，管理员仍可留言或重开。该限制在 Worker 服务端强制校验，无法通过绕过界面调用接口突破。
 - 账号管理页（`#/account`）支持查看身份与活动统计、修改显示昵称、修改密码、退出登录。
+- 每条留言/回复旁有「回复」按钮，可针对指定留言进行回复，多级回复嵌套展示并显示被回复人；回复同样保存在 D1 的 `comments` 表（`parent_comment_id` 自关联）。
+- 点击议题列表、议题详情或留言旁的任意账号头像，可查看该成员的公开资料：昵称、角色、加入时间、发布议题数、留言与回复数、最近议题和最近参与讨论。公开资料接口不返回邮箱、密码或会话信息；自己的头像资料弹窗还提供进入账号管理的入口。
 
 ## 安全设计
 
@@ -52,9 +55,10 @@ Cloudflare D1 数据库（jpge-forum）
 | POST | `/api/account/password` | 验证当前密码后更新密码 |
 | GET | `/api/forum` | 读取云端议题与留言（不返回邮箱和密码字段） |
 | POST | `/api/issues` | 登录账号提交议题 |
-| POST | `/api/issues/:id/comments` | 留言（关闭后的议题仅管理员可写） |
+| POST | `/api/issues/:id/comments` | 留言或回复，可选 `parentId` 指向同一议题下的留言；关闭后的议题仅管理员可写 |
 | POST | `/api/issues/:id/close` | 管理员关闭议题 |
 | POST | `/api/issues/:id/reopen` | 管理员重新开启议题 |
+| GET | `/api/users/:id/profile` | 公开成员资料与最近动态（不含私有字段） |
 
 ## 本地开发与部署
 
