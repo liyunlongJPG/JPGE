@@ -340,6 +340,24 @@
     .sort-select:focus { border-color: var(--brand); box-shadow: var(--focus); }
     .sort-wrap > svg { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: var(--muted); pointer-events: none; }
     .issue-list { display: flex; flex-direction: column; gap: 8px; padding: 2px 14px 16px; }
+    .pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 15px 24px 19px; border-top: 1px solid var(--line); }
+    .pagination[hidden] { display: none; }
+    .pagination-summary { color: var(--muted); font-size: 12.5px; line-height: 1.6; white-space: nowrap; }
+    .pagination-summary strong { color: var(--ink-soft); font-weight: 700; font-variant-numeric: tabular-nums; }
+    .pagination-controls { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-left: auto; }
+    .page-btn {
+      min-width: 34px; height: 34px; padding: 0 9px; display: inline-grid; place-items: center;
+      border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--muted);
+      font-size: 12.5px; font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums;
+      transition: background .16s ease, color .16s ease, border-color .16s ease, box-shadow .16s ease;
+    }
+    .page-btn:hover:not(:disabled):not(.active) { background: var(--surface-soft); border-color: var(--line); color: var(--ink); }
+    .page-btn.active { background: var(--brand); color: #fff; box-shadow: 0 5px 14px rgba(49, 87, 246, .25); }
+    .page-btn:disabled { opacity: .4; cursor: not-allowed; }
+    .page-btn.nav { width: auto; display: inline-flex; align-items: center; gap: 4px; padding: 0 10px; border-color: var(--line); background: var(--surface); color: var(--ink-soft); }
+    .page-btn.nav:hover:not(:disabled) { background: var(--surface-soft); border-color: var(--line-strong); }
+    .page-btn.nav svg { width: 14px; height: 14px; }
+    .page-ellipsis { display: inline-grid; place-items: center; width: 24px; height: 34px; color: var(--faint); font-size: 12px; }
     .issue-card {
       display: flex; align-items: flex-start; gap: 15px; padding: 17px 16px 17px 17px;
       text-decoration: none; border-radius: 16px; border: 1px solid transparent; background: var(--surface-soft);
@@ -474,6 +492,12 @@
 
     /* ---------- Detail ---------- */
     .detail-view { padding-top: 26px; }
+    .detail-loading-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 11px; min-height: 360px; padding: 50px 24px; border-radius: 24px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-md); color: var(--muted); font-size: 13.5px; }
+    .detail-loading-card .spinner { width: 23px; height: 23px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--brand); animation: spin .8s linear infinite; }
+    .detail-loading-card strong { color: var(--ink-soft); font-size: 15px; font-weight: 650; }
+    .comments-state { display: flex; align-items: center; justify-content: center; gap: 9px; padding: 30px 20px; margin-bottom: 14px; border-radius: 18px; border: 1px dashed var(--line-strong); color: var(--muted); font-size: 13px; text-align: center; flex-wrap: wrap; }
+    .comments-state .spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--brand); animation: spin .8s linear infinite; }
+    .comments-state .btn { margin-left: 4px; }
     .detail-topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
     .back-link { display: inline-flex; align-items: center; gap: 8px; padding: 7px 11px 7px 8px; margin-left: -4px; border-radius: 10px; color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 600; transition: background .16s ease, color .16s ease; }
     .back-link:hover { background: var(--surface); color: var(--ink); }
@@ -975,6 +999,7 @@
                 </div>
               </div>
               <div class="issue-list" id="issueList" aria-live="polite"></div>
+              <nav class="pagination" id="pagination" aria-label="议题分页" hidden></nav>
             </div>
 
             <aside class="sidebar" aria-label="社区信息">
@@ -1247,30 +1272,34 @@
     return { ok: true, status: response.status, data: data || {} };
   }
 
+  const ISSUE_PAGE_SIZE = 8;
   let currentUser = null;
-  let issues = [];
-  let loading = true;
+  let issues = []; // 仅当前页议题，不包含回复
+  let forumStats = { total: 0, open: 0, closed: 0, comments: 0 };
+  let pagination = { page: 1, pageSize: ISSUE_PAGE_SIZE, total: 0, totalPages: 0, hasNext: false, hasPrev: false };
+  let listLoading = false;
   let loadError = '';
+  let listRequestSeq = 0;
   let currentIssueId = null;
+  let currentIssue = null; // 当前议题详情及其按需加载的回复
+  let detailLoading = false;
+  let detailError = '';
+  let commentsLoadError = '';
+  let detailRequestSeq = 0;
   let lastListHash = '#/';
-  let filterState = { filter: 'all', query: '', sort: 'newest' };
+  let filterState = { filter: 'all', query: '', sort: 'newest', page: 1 };
   let pendingConfirm = null;
   let authMode = 'login';
   let toolboxLoaded = false;
   let toolboxObserver = null;
   let toastTimer = null;
+  let searchTimer = null;
   let profileRequestSeq = 0;
 
   function isAdmin() { return Boolean(currentUser && currentUser.role === 'admin'); }
-  function findIssue(id) { return issues.find((issue) => issue.id === id) || null; }
-
-  function issueStats() {
-    let open = 0, closed = 0, comments = 0;
-    for (const issue of issues) {
-      if (issue.status === 'closed') closed++; else open++;
-      comments += Array.isArray(issue.comments) ? issue.comments.length : 0;
-    }
-    return { total: issues.length, open, closed, comments };
+  function findIssue(id) {
+    if (currentIssue && currentIssue.id === id) return currentIssue;
+    return issues.find((issue) => issue.id === id) || null;
   }
 
   async function refreshSession() {
@@ -1279,26 +1308,85 @@
     return result;
   }
 
-  async function refreshForum(silent = false) {
-    const result = await api('/api/forum');
-    if (result.ok) {
-      issues = Array.isArray(result.data.issues) ? result.data.issues : [];
-      loadError = '';
-      return true;
-    }
-    if (!silent) loadError = result.error || '议题加载失败。';
-    return false;
+  function buildListHash(state = filterState) {
+    const params = new URLSearchParams();
+    if (state.filter && state.filter !== 'all') params.set('filter', state.filter);
+    if (state.page > 1) params.set('page', String(state.page));
+    const q = String(state.query || '').trim();
+    if (q) params.set('q', q);
+    if (state.sort && state.sort !== 'newest') params.set('sort', state.sort);
+    const query = params.toString();
+    return query ? '#/?' + query : '#/';
   }
 
-  async function reloadForum() {
-    loading = true;
+  async function loadList() {
+    const seq = ++listRequestSeq;
+    listLoading = true;
     loadError = '';
+    renderList();
+    const params = new URLSearchParams({
+      page: String(filterState.page),
+      limit: String(ISSUE_PAGE_SIZE),
+      sort: filterState.sort
+    });
+    if (filterState.filter !== 'all') params.set('status', filterState.filter);
+    if (filterState.query.trim()) params.set('q', filterState.query.trim());
+    const result = await api('/api/issues?' + params.toString());
+    if (seq !== listRequestSeq) return;
+    listLoading = false;
+    if (!result.ok) {
+      loadError = result.error || '议题加载失败。';
+      renderList();
+      return;
+    }
+    issues = Array.isArray(result.data.issues) ? result.data.issues : [];
+    if (result.data.pagination) pagination = result.data.pagination;
+    if (result.data.stats) forumStats = result.data.stats;
+    if (pagination.page && pagination.page !== filterState.page) {
+      filterState.page = pagination.page;
+      const actualHash = buildListHash(filterState);
+      if (location.hash !== actualHash) history.replaceState(null, '', actualHash);
+    }
+    lastListHash = buildListHash(filterState);
     renderStats();
-    if (parseRoute().view === 'list') renderList();
-    await refreshForum();
-    loading = false;
-    renderStats();
-    if (parseRoute().view === 'list') renderList();
+    renderList();
+  }
+
+  async function loadIssueDetail(id, options = {}) {
+    const silent = options.silent === true;
+    const seq = ++detailRequestSeq;
+    if (!silent) {
+      detailLoading = true;
+      detailError = '';
+      commentsLoadError = '';
+      currentIssue = null;
+      renderDetailLoading(id);
+    }
+    const [issueResult, commentsResult] = await Promise.all([
+      api('/api/issues/' + id),
+      api('/api/issues/' + id + '/comments')
+    ]);
+    if (seq !== detailRequestSeq || currentIssueId !== id || parseRoute().view !== 'detail') return;
+    detailLoading = false;
+    if (!issueResult.ok) {
+      if (silent) { showToast(issueResult.error || '刷新议题失败，请稍后重试。', 'error'); return; }
+      if (issueResult.status === 404) {
+        showToast('没有找到这个议题，已返回议题列表', 'error');
+        history.replaceState(null, '', lastListHash || '#/');
+        handleRoute();
+        return;
+      }
+      detailError = issueResult.error || '议题加载失败，请稍后重试。';
+      renderDetailError(id);
+      return;
+    }
+    const previousComments = silent && currentIssue && currentIssue.id === id ? currentIssue.comments : [];
+    const commentsOk = commentsResult.ok && Array.isArray(commentsResult.data.comments);
+    const comments = commentsOk ? commentsResult.data.comments : previousComments;
+    if (!silent) commentsLoadError = commentsOk ? '' : (commentsResult.error || '回复加载失败，请稍后重试。');
+    currentIssue = { ...issueResult.data.issue, comments };
+    renderDetailView(currentIssue);
+    if (!commentsOk && silent) showToast(commentsResult.error || '回复刷新失败，请稍后重试。', 'error');
   }
 
   /* ============================================================
@@ -1355,9 +1443,14 @@
     if (hash.startsWith('#/?')) {
       const params = new URLSearchParams(hash.slice(3));
       const filter = params.get('filter');
-      return { view: 'list', filter: filter === 'open' || filter === 'closed' ? filter : 'all' };
+      const rawPage = Number.parseInt(params.get('page') || '1', 10);
+      const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.min(rawPage, 1000000) : 1;
+      const rawSort = params.get('sort');
+      const sort = rawSort === 'updated' || rawSort === 'comments' ? rawSort : 'newest';
+      const query = String(params.get('q') || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+      return { view: 'list', filter: filter === 'open' || filter === 'closed' ? filter : 'all', page, sort, query };
     }
-    return { view: 'list', filter: 'all' };
+    return { view: 'list', filter: 'all', page: 1, sort: 'newest', query: '' };
   }
 
   function accountParams() {
@@ -1394,6 +1487,8 @@
     const route = parseRoute();
     if (route.view === 'account') {
       showOnly('accountView');
+      detailRequestSeq++;
+      currentIssue = null;
       currentIssueId = null;
       document.title = '账号管理 · JPGE 社区';
       const params = accountParams();
@@ -1407,6 +1502,8 @@
     }
     if (route.view === 'toolbox') {
       showOnly('toolboxView');
+      detailRequestSeq++;
+      currentIssue = null;
       currentIssueId = null;
       document.title = '网站测试面板 · JPGE 社区';
       ensureToolboxLoaded();
@@ -1415,56 +1512,67 @@
       return;
     }
     if (route.view === 'detail') {
-      const issue = findIssue(route.id);
-      if (!issue) {
-        showOnly('listView');
-        filterState.filter = 'all';
-        renderStats();
-        renderList();
-        syncNav();
-        showToast('没有找到这个议题，已返回议题列表', 'error');
-        if (location.hash !== '#/') history.replaceState(null, '', '#/');
-        return;
-      }
       showOnly('detailView');
-      currentIssueId = issue.id;
-      renderDetailView(issue);
+      currentIssueId = route.id;
       syncNav();
       window.scrollTo({ top: 0, behavior: 'auto' });
+      loadIssueDetail(route.id);
       return;
     }
     showOnly('listView');
     filterState.filter = route.filter;
-    lastListHash = route.filter === 'all' ? '#/' : '#/?filter=' + route.filter;
+    filterState.query = route.query;
+    filterState.sort = route.sort;
+    filterState.page = route.page;
+    lastListHash = buildListHash(filterState);
+    detailRequestSeq++;
+    currentIssue = null;
     currentIssueId = null;
+    $('searchInput').value = filterState.query;
+    $('sortSelect').value = filterState.sort;
     document.title = 'JPGE 社区 · 让每一个问题都有回响';
     renderStats();
     renderList();
     syncNav();
+    loadList();
   }
 
-  function setFilter(filter) {
-    if (!['all', 'open', 'closed'].includes(filter)) filter = 'all';
-    const hash = filter === 'all' ? '#/' : '#/?filter=' + filter;
-    if (location.hash === hash || (filter === 'all' && (!location.hash || location.hash === '#'))) {
-      filterState.filter = filter;
-      renderList();
+  function applyListNavigation() {
+    const hash = buildListHash(filterState);
+    if (location.hash === hash) {
+      lastListHash = hash;
+      loadList();
     } else {
       location.hash = hash;
     }
   }
 
+  function setFilter(filter) {
+    if (!['all', 'open', 'closed'].includes(filter)) filter = 'all';
+    if (filterState.filter === filter && filterState.page === 1) return;
+    filterState.filter = filter;
+    filterState.page = 1;
+    applyListNavigation();
+  }
+
   function resetAllFilters() {
     filterState.query = '';
     $('searchInput').value = '';
-    $('sortSelect').value = filterState.sort;
-    if (location.hash === '#/' || location.hash === '#' || location.hash === '') {
-      filterState.filter = 'all';
-      renderList();
-    } else {
-      filterState.filter = 'all';
-      location.hash = '#/';
-    }
+    filterState.filter = 'all';
+    filterState.page = 1;
+    applyListNavigation();
+  }
+
+  function goToPage(page) {
+    if (listLoading) return;
+    const target = Math.max(1, Math.min(Number(page) || 1, Math.max(1, pagination.totalPages || 1)));
+    if (target === filterState.page) return;
+    filterState.page = target;
+    applyListNavigation();
+    setTimeout(() => {
+      const board = $('board');
+      if (board && !$('listView').hidden) board.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
   }
 
   /* ============================================================
@@ -1496,8 +1604,9 @@
     const route = parseRoute();
     if (route.view === 'account') renderAccountPage();
     else if (route.view === 'detail') {
-      const issue = findIssue(route.id);
+      const issue = currentIssue && currentIssue.id === route.id ? currentIssue : null;
       if (issue) renderDetailView(issue);
+      else if (!detailLoading) loadIssueDetail(route.id);
     } else if (route.view === 'list') renderList();
   }
 
@@ -1513,28 +1622,8 @@
    * 列表视图
    * ============================================================ */
   function renderStats() {
-    const stats = issueStats();
-    $('navOpenCount').textContent = String(stats.open);
-    $('navClosedCount').textContent = String(stats.closed);
-  }
-
-  function filteredIssues() {
-    let list = issues.slice();
-    if (filterState.filter === 'open') list = list.filter((issue) => issue.status === 'open');
-    else if (filterState.filter === 'closed') list = list.filter((issue) => issue.status === 'closed');
-    const q = filterState.query.trim().toLowerCase();
-    if (q) {
-      const terms = q.split(/\s+/).filter(Boolean);
-      list = list.filter((issue) => {
-        const commentText = (issue.comments || []).map((c) => c.body + ' ' + c.author.displayName).join('\n');
-        const haystack = (issue.title + '\n' + issue.body + '\n' + issue.author.displayName + '\n#' + issue.id + '\n' + commentText).toLowerCase();
-        return terms.every((term) => haystack.includes(term));
-      });
-    }
-    if (filterState.sort === 'updated') list.sort((a, b) => (b.updatedAt - a.updatedAt) || (b.createdAt - a.createdAt));
-    else if (filterState.sort === 'comments') list.sort((a, b) => (b.comments.length - a.comments.length) || (b.createdAt - a.createdAt));
-    else list.sort((a, b) => (b.createdAt - a.createdAt) || (b.id - a.id));
-    return list;
+    $('navOpenCount').textContent = String(forumStats.open);
+    $('navClosedCount').textContent = String(forumStats.closed);
   }
 
   function buildStatusPill(status) {
@@ -1555,7 +1644,7 @@
     top.append(buildStatusPill(issue.status), el('span', 'issue-number', '#' + issue.id));
     content.appendChild(top);
     content.appendChild(el('h3', 'issue-title', issue.title));
-    content.appendChild(el('p', 'issue-excerpt', issue.body.replace(/\s+/g, ' ').trim()));
+    content.appendChild(el('p', 'issue-excerpt', issue.excerpt || ''));
     const footer = el('div', 'issue-footer');
     const author = el('span', 'author-chip');
     author.append(buildAvatarTrigger(issue.author, 'sm'), el('span', '', issue.author.displayName));
@@ -1564,8 +1653,9 @@
     content.appendChild(footer);
     const side = el('span', 'issue-side');
     const badge = el('span', 'comment-badge');
-    badge.title = issue.comments.length + ' 条留言';
-    badge.append(makeIcon('message', 14), document.createTextNode(String(issue.comments.length)));
+    const count = Number(issue.commentCount) || 0;
+    badge.title = count + ' 条留言与回复';
+    badge.append(makeIcon('message', 14), document.createTextNode(String(count)));
     side.appendChild(badge);
     card.append(icon, content, side);
     return card;
@@ -1603,7 +1693,7 @@
   }
 
   function buildIssueListEmpty(stats) {
-    if (loading) {
+    if (listLoading) {
       const wrap = el('div', 'empty-state');
       const loadingRow = el('div', 'toolbox-loading');
       loadingRow.append(el('span', 'spinner'), el('span', '', '正在从云端加载议题…'));
@@ -1618,7 +1708,7 @@
       const retry = el('button', 'btn btn-primary');
       retry.type = 'button';
       retry.append(makeIcon('sync', 16), document.createTextNode('重新加载'));
-      retry.addEventListener('click', reloadForum);
+      retry.addEventListener('click', loadList);
       wrap.appendChild(retry);
       return wrap;
     }
@@ -1663,9 +1753,68 @@
     return wrap;
   }
 
+  function paginationItems(current, total) {
+    if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1);
+    const wanted = new Set([1, total, current - 1, current, current + 1]);
+    if (current <= 3) { wanted.add(2); wanted.add(3); wanted.add(4); }
+    if (current >= total - 2) { wanted.add(total - 1); wanted.add(total - 2); wanted.add(total - 3); }
+    const pages = Array.from(wanted).filter((page) => page >= 1 && page <= total).sort((a, b) => a - b);
+    const result = [];
+    let previous = 0;
+    for (const page of pages) {
+      if (previous && page - previous > 1) result.push('ellipsis');
+      result.push(page);
+      previous = page;
+    }
+    return result;
+  }
+
+  function renderPagination() {
+    const nav = $('pagination');
+    nav.replaceChildren();
+    if (listLoading || loadError || !pagination.totalPages || pagination.totalPages <= 1) {
+      nav.hidden = true;
+      return;
+    }
+    nav.hidden = false;
+    const summary = el('div', 'pagination-summary');
+    summary.append(
+      document.createTextNode('第 '), el('strong', '', String(pagination.page)),
+      document.createTextNode(' / ' + pagination.totalPages + ' 页 · 共 '), el('strong', '', String(pagination.total)),
+      document.createTextNode(' 个议题')
+    );
+    const controls = el('div', 'pagination-controls');
+    const prev = el('button', 'page-btn nav');
+    prev.type = 'button'; prev.disabled = !pagination.hasPrev; prev.setAttribute('aria-label', '上一页');
+    prev.append(makeIcon('arrowLeft', 14), document.createTextNode('上一页'));
+    prev.addEventListener('click', () => goToPage(pagination.page - 1));
+    controls.appendChild(prev);
+    paginationItems(pagination.page, pagination.totalPages).forEach((item) => {
+      if (item === 'ellipsis') {
+        const dots = el('span', 'page-ellipsis', '…');
+        dots.setAttribute('aria-hidden', 'true');
+        controls.appendChild(dots);
+        return;
+      }
+      const btn = el('button', 'page-btn' + (item === pagination.page ? ' active' : ''), String(item));
+      btn.type = 'button';
+      btn.dataset.page = String(item);
+      btn.setAttribute('aria-label', '第 ' + item + ' 页');
+      if (item === pagination.page) btn.setAttribute('aria-current', 'page');
+      btn.addEventListener('click', () => goToPage(item));
+      controls.appendChild(btn);
+    });
+    const next = el('button', 'page-btn nav');
+    next.type = 'button'; next.disabled = !pagination.hasNext; next.setAttribute('aria-label', '下一页');
+    next.append(document.createTextNode('下一页'), makeIcon('arrowRight', 14));
+    next.addEventListener('click', () => goToPage(pagination.page + 1));
+    controls.appendChild(next);
+    nav.append(summary, controls);
+  }
+
   function renderList() {
-    const stats = issueStats();
-    const visible = filteredIssues();
+    const stats = forumStats;
+    const visible = issues;
     $('filterAllCount').textContent = String(stats.total);
     $('filterOpenCount').textContent = String(stats.open);
     $('filterClosedCount').textContent = String(stats.closed);
@@ -1674,22 +1823,22 @@
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
-    $('resultCount').textContent = loading ? '…' : String(visible.length);
+    $('resultCount').textContent = listLoading ? '…' : String(pagination.total || 0);
     $('searchClear').hidden = !filterState.query;
     const q = filterState.query.trim();
-    if (loading) {
+    if (listLoading) {
       $('boardSub').textContent = '正在同步云端数据…';
     } else if (loadError) {
       $('boardSub').textContent = '暂时无法连接云端数据';
     } else if (q) {
-      $('boardSub').textContent = '找到 ' + visible.length + ' 个与“' + q + '”相关的议题';
+      $('boardSub').textContent = '找到 ' + pagination.total + ' 个与“' + q + '”相关的议题';
     } else {
       const labels = { all: '全部议题', open: '开放中的议题', closed: '已关闭的议题' };
-      $('boardSub').textContent = stats.total === 0 ? '等待第一场讨论开始' : labels[filterState.filter] + ' · ' + visible.length + ' 个结果 · 共 ' + stats.comments + ' 条留言';
+      $('boardSub').textContent = stats.total === 0 ? '等待第一场讨论开始' : labels[filterState.filter] + ' · ' + pagination.total + ' 个结果 · 共 ' + stats.comments + ' 条留言与回复';
     }
     const mount = $('issueList');
     mount.replaceChildren();
-    if (loading || loadError || visible.length === 0) {
+    if (listLoading || loadError || visible.length === 0) {
       mount.appendChild(buildIssueListEmpty(stats));
     } else {
       const frag = document.createDocumentFragment();
@@ -1697,6 +1846,7 @@
       mount.appendChild(frag);
     }
     $('sortSelect').value = filterState.sort;
+    renderPagination();
     syncNav();
   }
 
@@ -1937,16 +2087,14 @@
           currentUser = null;
           renderAuthArea();
           showToast(result.error, 'error');
-          const fresh = findIssue(issue.id) || issue;
-          renderDetailView(fresh);
+          renderDetailView(currentIssue || issue);
           return;
         }
         if (result.status === 403) {
           await refreshSession();
           renderAuthArea();
           showToast(result.error, 'error');
-          const fresh = findIssue(issue.id) || issue;
-          renderDetailView(fresh);
+          renderDetailView(currentIssue || issue);
           return;
         }
         showFormError(error, result.error);
@@ -1955,10 +2103,9 @@
         return;
       }
       showToast('回复已发布', 'success');
-      await refreshForum(true);
-      renderStats();
-      const updated = findIssue(issue.id) || issue;
-      renderDetailView(updated);
+      await loadIssueDetail(issue.id, { silent: true });
+      await refreshSession();
+      renderAuthArea();
       const target = document.getElementById('comment-' + result.data.comment.id);
       if (target) {
         target.classList.add('just-posted');
@@ -2114,13 +2261,12 @@
             currentUser = null;
             renderAuthArea();
             showToast(result.error, 'error');
-            renderDetailView(issue);
+            renderDetailView(currentIssue || issue);
             return;
           }
           await refreshSession();
           renderAuthArea();
-          const fresh = findIssue(issue.id) || issue;
-          renderDetailView(fresh);
+          renderDetailView(currentIssue || issue);
           showToast(result.error, 'error');
           return;
         }
@@ -2130,10 +2276,9 @@
         return;
       }
       showToast('留言已发布', 'success');
-      await refreshForum(true);
-      renderStats();
-      const updated = findIssue(issue.id) || issue;
-      renderDetailView(updated);
+      await loadIssueDetail(issue.id, { silent: true });
+      await refreshSession();
+      renderAuthArea();
       const target = document.getElementById('comment-' + result.data.comment.id);
       if (target) target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
@@ -2147,15 +2292,42 @@
     return wrap;
   }
 
+  function buildDetailTopbar() {
+    const topbar = el('div', 'detail-topbar');
+    const back = el('a', 'back-link');
+    back.href = lastListHash || '#/';
+    back.append(makeIcon('arrowLeft', 18), document.createTextNode('返回议题列表'));
+    topbar.append(back, el('span', 'crumb', '议题 / #' + currentIssueId));
+    return topbar;
+  }
+
+  function renderDetailLoading(id) {
+    currentIssueId = id;
+    document.title = '加载中… · JPGE 社区';
+    const card = el('div', 'detail-loading-card');
+    card.setAttribute('role', 'status');
+    card.append(el('span', 'spinner'), el('strong', '', '正在加载议题详情与回复…'), el('span', '', '回复仅在打开议题时按需从云端读取'));
+    $('detailMount').replaceChildren(buildDetailTopbar(), card);
+  }
+
+  function renderDetailError(id) {
+    currentIssueId = id;
+    document.title = '加载失败 · JPGE 社区';
+    const card = el('div', 'detail-loading-card');
+    card.append(makeIcon('alert', 26), el('strong', '', '议题加载失败'), el('span', '', detailError || '请检查网络后重试。'));
+    const retry = el('button', 'btn btn-primary btn-sm');
+    retry.type = 'button';
+    retry.append(makeIcon('sync', 15), document.createTextNode('重新加载'));
+    retry.addEventListener('click', () => loadIssueDetail(id));
+    card.appendChild(retry);
+    $('detailMount').replaceChildren(buildDetailTopbar(), card);
+  }
+
   function renderDetailView(issue) {
     currentIssueId = issue.id;
     document.title = issue.title + ' · JPGE 社区';
     const mount = $('detailMount');
-    const topbar = el('div', 'detail-topbar');
-    const back = el('a', 'back-link');
-    back.href = lastListHash;
-    back.append(makeIcon('arrowLeft', 18), document.createTextNode('返回议题列表'));
-    topbar.append(back, el('span', 'crumb', '议题 / #' + issue.id));
+    const topbar = buildDetailTopbar();
     const layout = el('div', 'detail-layout');
     const mainCol = el('div', 'detail-main');
     const card = el('article', 'detail-card' + (issue.status === 'closed' ? ' is-closed' : ''));
@@ -2219,7 +2391,15 @@
     h2.append(document.createTextNode('留言与回复'), el('span', 'comment-total', String(issue.comments.length)));
     heading.append(h2, el('span', 'line'));
     commentsSection.appendChild(heading);
-    if (issue.comments.length === 0) {
+    if (commentsLoadError) {
+      const state = el('div', 'comments-state');
+      state.append(makeIcon('alert', 18), el('span', '', commentsLoadError));
+      const retry = el('button', 'btn btn-secondary btn-sm', '重试加载回复');
+      retry.type = 'button';
+      retry.addEventListener('click', () => loadIssueDetail(issue.id));
+      state.appendChild(retry);
+      commentsSection.appendChild(state);
+    } else if (issue.comments.length === 0) {
       const empty = el('div', 'comments-empty');
       empty.append(makeIcon('message', 25), document.createTextNode(issue.status === 'closed' ? '此议题已关闭，暂时没有留言。' : '还没有留言，来留下第一条回复吧。'));
       commentsSection.appendChild(empty);
@@ -2250,10 +2430,7 @@
           await handleAuthFailure(result);
           return;
         }
-        await refreshForum(true);
-        renderStats();
-        const updated = findIssue(issue.id);
-        if (updated) renderDetailView(updated);
+        await loadIssueDetail(issue.id, { silent: true });
         showToast('议题 #' + issue.id + ' 已关闭，仅管理员可操作', 'success');
       }
     });
@@ -2275,10 +2452,7 @@
           await handleAuthFailure(result);
           return;
         }
-        await refreshForum(true);
-        renderStats();
-        const updated = findIssue(issue.id);
-        if (updated) renderDetailView(updated);
+        await loadIssueDetail(issue.id, { silent: true });
         showToast('议题 #' + issue.id + ' 已重新开启', 'success');
       }
     });
@@ -2350,8 +2524,8 @@
       return;
     }
     $('newIssueDialog').close();
-    await refreshForum(true);
-    renderStats();
+    await refreshSession();
+    renderAuthArea();
     showToast('议题 #' + result.data.issueId + ' 已发布', 'success');
     const targetHash = '#/issue/' + result.data.issueId;
     if (location.hash === targetHash) handleRoute(); else location.hash = targetHash;
@@ -2395,13 +2569,18 @@
     const target = '#/issue/' + issueId;
     if (location.hash === target) handleRoute(); else location.hash = target;
     if (commentId) {
-      setTimeout(() => {
-        const node = $('comment-' + commentId);
-        if (!node) return;
-        node.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        node.classList.add('comment-highlight');
-        setTimeout(() => node.classList.remove('comment-highlight'), 2500);
-      }, 300);
+      let tries = 0;
+      const reveal = () => {
+        const node = currentIssueId === issueId ? $('comment-' + commentId) : null;
+        if (node) {
+          node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          node.classList.add('comment-highlight');
+          setTimeout(() => node.classList.remove('comment-highlight'), 2500);
+          return;
+        }
+        if (tries++ < 45) setTimeout(reveal, 100);
+      };
+      setTimeout(reveal, 160);
     }
   }
 
@@ -2533,12 +2712,8 @@
   }
 
   function countUserActivity(userId) {
-    let issueCount = 0, commentCount = 0;
-    for (const issue of issues) {
-      if (issue.author && issue.author.id === userId) issueCount++;
-      for (const comment of issue.comments || []) if (comment.author && comment.author.id === userId) commentCount++;
-    }
-    return { issueCount, commentCount };
+    const stats = currentUser && currentUser.stats ? currentUser.stats : { issues: 0, comments: 0 };
+    return { issueCount: Number(stats.issues) || 0, commentCount: Number(stats.comments) || 0 };
   }
 
   function renderAccountPage() {
@@ -2708,12 +2883,15 @@
     }
     if (next === 'comment') {
       const issueId = Number(params.get('issue'));
-      if (Number.isSafeInteger(issueId) && findIssue(issueId)) {
+      if (Number.isSafeInteger(issueId) && issueId > 0) {
         location.hash = '#/issue/' + issueId;
-        setTimeout(() => {
+        let focusTries = 0;
+        const focusComposer = () => {
           const target = $('commentBody');
-          if (target) { target.focus(); target.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
-        }, 180);
+          if (target) { target.focus(); target.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+          if (focusTries++ < 45) setTimeout(focusComposer, 100);
+        };
+        setTimeout(focusComposer, 160);
         return;
       }
     }
@@ -2795,7 +2973,6 @@
       }
       currentUser = { ...currentUser, ...result.data.user };
       renderAuthArea();
-      await refreshForum(true);
       renderAccountPage();
       showToast('显示昵称已更新', 'success');
     });
@@ -2871,7 +3048,7 @@
   async function sessionExpired(message) {
     currentUser = null;
     renderAuthArea();
-    const issue = currentIssueId ? findIssue(currentIssueId) : null;
+    const issue = currentIssue && currentIssue.id === currentIssueId ? currentIssue : null;
     if (parseRoute().view === 'account') renderAccountPage();
     else if (issue && parseRoute().view === 'detail') renderDetailView(issue);
     else rerenderCurrentView();
@@ -2907,14 +3084,36 @@
     });
     $('newIssueBtn').addEventListener('click', openNewIssueDialog);
     document.querySelectorAll('.filter-btn').forEach((btn) => btn.addEventListener('click', () => setFilter(btn.dataset.filter)));
-    $('searchInput').addEventListener('input', (event) => { filterState.query = event.target.value; renderList(); });
+    $('searchInput').addEventListener('input', (event) => {
+      filterState.query = event.target.value;
+      filterState.page = 1;
+      $('searchClear').hidden = !filterState.query;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(applyListNavigation, 280);
+    });
     $('searchInput').addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && filterState.query) {
-        event.preventDefault(); filterState.query = ''; $('searchInput').value = ''; renderList();
+        event.preventDefault();
+        clearTimeout(searchTimer);
+        filterState.query = '';
+        filterState.page = 1;
+        $('searchInput').value = '';
+        applyListNavigation();
       }
     });
-    $('searchClear').addEventListener('click', () => { filterState.query = ''; $('searchInput').value = ''; $('searchInput').focus(); renderList(); });
-    $('sortSelect').addEventListener('change', (event) => { filterState.sort = event.target.value; renderList(); });
+    $('searchClear').addEventListener('click', () => {
+      clearTimeout(searchTimer);
+      filterState.query = '';
+      filterState.page = 1;
+      $('searchInput').value = '';
+      $('searchInput').focus();
+      applyListNavigation();
+    });
+    $('sortSelect').addEventListener('change', (event) => {
+      filterState.sort = event.target.value;
+      filterState.page = 1;
+      applyListNavigation();
+    });
     $('issueTitle').addEventListener('input', (event) => {
       $('issueTitleCount').textContent = event.target.value.length + ' / ' + LIMITS.title;
       if (!$('newIssueError').hidden) showFormError($('newIssueError'), '');
@@ -2950,10 +3149,7 @@
   }
 
   async function initApp() {
-    const [sessionResult, forumOk] = await Promise.all([refreshSession(), refreshForum(true)]);
-    if (!sessionResult.ok && sessionResult.status === 0) loadError = sessionResult.error || '网络连接失败。';
-    else if (!forumOk) loadError = loadError || '无法读取云端论坛数据，请稍后重试。';
-    loading = false;
+    await refreshSession();
     renderAuthArea();
     handleRoute();
   }
