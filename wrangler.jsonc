@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jpge",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-17",
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "not_found_handling": "none"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "jpge-forum",
+      "database_id": "4f485e31-f69a-471d-a364-19784c6f51ca",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
