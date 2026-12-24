@@ -46,7 +46,9 @@ CREATE TABLE IF NOT EXISTS comments (
   author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   body TEXT NOT NULL,
   is_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1)),
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  parent_comment_id INTEGER REFERENCES comments(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_comments_issue ON comments(issue_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_comments_author ON comments(author_id);
+CREATE INDEX IF NOT EXISTS idx_comments_parent ON comments(parent_comment_id);
