@@ -210,6 +210,14 @@ async function createSession(env, userId, request) {
   return { token, cookie: sessionCookie(request, token, Math.floor(SESSION_TTL_MS / 1000)) };
 }
 
+async function getUserStats(env, userId) {
+  const row = await env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM issues WHERE author_id = ?) AS issues,
+            (SELECT COUNT(*) FROM comments WHERE author_id = ?) AS comments`
+  ).bind(userId, userId).first();
+  return { issues: Number(row && row.issues) || 0, comments: Number(row && row.comments) || 0 };
+}
+
 /* ============================================================
  * 认证接口
  * ============================================================ */
@@ -255,7 +263,7 @@ async function handleRegister(request, env) {
   const userId = Number(insertResult.meta.last_row_id);
   const session = await createSession(env, userId, request);
   return json({
-    user: { id: userId, email, displayName: name.value, role, createdAt: now, updatedAt: now }
+    user: { id: userId, email, displayName: name.value, role, createdAt: now, updatedAt: now, stats: { issues: 0, comments: 0 } }
   }, 201, { 'Set-Cookie': session.cookie });
 }
 
@@ -278,7 +286,8 @@ async function handleLogin(request, env) {
   const derived = await derivePasswordHash(password, hexToBytes(row.password_salt), Number(row.password_iterations));
   if (!timingSafeEqualHex(derived, row.password_hash)) return fail(401, '邮箱或密码不正确。');
   const session = await createSession(env, row.id, request);
-  return json({ user: publicUser(row) }, 200, { 'Set-Cookie': session.cookie });
+  const stats = await getUserStats(env, row.id);
+  return json({ user: { ...publicUser(row), stats } }, 200, { 'Set-Cookie': session.cookie });
 }
 
 async function handleLogout(request, env) {
@@ -292,7 +301,9 @@ async function handleLogout(request, env) {
 
 async function handleMe(request, env) {
   const auth = await getAuth(request, env);
-  return json({ user: auth ? publicUser(auth.user) : null });
+  if (!auth) return json({ user: null });
+  const stats = await getUserStats(env, auth.user.id);
+  return json({ user: { ...publicUser(auth.user), stats } });
 }
 
 /* ============================================================
@@ -308,7 +319,8 @@ async function handleUpdateProfile(request, env) {
   if (!name.ok) return fail(400, name.error);
   const now = nowMs();
   await env.DB.prepare('UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?').bind(name.value, now, auth.user.id).run();
-  return json({ user: { ...publicUser(auth.user), displayName: name.value, updatedAt: now } });
+  const stats = await getUserStats(env, auth.user.id);
+  return json({ user: { ...publicUser(auth.user), displayName: name.value, updatedAt: now, stats } });
 }
 
 async function handleChangePassword(request, env) {
@@ -339,41 +351,21 @@ async function handleChangePassword(request, env) {
  * 论坛接口
  * ============================================================ */
 
-async function handleForum(request, env) {
-  const [issuesResult, commentsResult] = await env.DB.batch([
-    env.DB.prepare(
-      `SELECT i.id, i.title, i.body, i.status, i.created_at, i.updated_at, i.closed_at,
-              u.id AS author_id, u.display_name AS author_name, u.role AS author_role,
-              c.id AS closed_by_id, c.display_name AS closed_by_name
-       FROM issues i
-       JOIN users u ON u.id = i.author_id
-       LEFT JOIN users c ON c.id = i.closed_by
-       ORDER BY i.created_at DESC, i.id DESC`
-    ),
-    env.DB.prepare(
-      `SELECT c.id, c.issue_id, c.body, c.is_admin, c.created_at, c.parent_comment_id,
-              u.id AS author_id, u.display_name AS author_name, u.role AS author_role
-       FROM comments c
-       JOIN users u ON u.id = c.author_id
-       ORDER BY c.created_at ASC, c.id ASC`
-    )
-  ]);
-  const commentsByIssue = new Map();
-  for (const row of commentsResult.results || []) {
-    const list = commentsByIssue.get(row.issue_id) || [];
-    list.push({
-      id: row.id,
-      body: row.body,
-      isAdmin: Boolean(row.is_admin),
-      createdAt: row.created_at,
-      parentId: row.parent_comment_id || null,
-      author: { id: row.author_id, displayName: row.author_name, role: row.author_role }
-    });
-    commentsByIssue.set(row.issue_id, list);
-  }
-  const issues = (issuesResult.results || []).map((row) => ({
+const ISSUE_PAGE_DEFAULT = 8;
+const ISSUE_PAGE_MAX = 50;
+
+function escapeLikePattern(value) {
+  return String(value).replace(/[!%_]/g, (ch) => '!' + ch);
+}
+
+function makeExcerpt(text, maxLength = 180) {
+  const flat = String(text || '').replace(/\s+/g, ' ').trim();
+  return flat.length > maxLength ? flat.slice(0, maxLength) : flat;
+}
+
+function mapIssueRow(row) {
+  return {
     id: row.id,
-    number: row.id,
     title: row.title,
     body: row.body,
     status: row.status,
@@ -382,9 +374,148 @@ async function handleForum(request, env) {
     closedAt: row.closed_at || null,
     author: { id: row.author_id, displayName: row.author_name, role: row.author_role },
     closedBy: row.closed_by_id ? { id: row.closed_by_id, displayName: row.closed_by_name } : null,
-    comments: commentsByIssue.get(row.id) || []
+    commentCount: Number(row.comment_count) || 0
+  };
+}
+
+/**
+ * GET /api/issues
+ * 服务端分页、筛选、搜索、排序。只返回当前页议题元数据，不附带任何留言内容。
+ * 查询参数：page(默认1)、limit(默认8，最大50)、status=all|open|closed、
+ *           sort=newest|updated|comments、q=关键词
+ */
+async function handleListIssues(request, env) {
+  const url = new URL(request.url);
+  const params = url.searchParams;
+  const parsedPage = Number.parseInt(params.get('page') || '1', 10);
+  let page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+  if (page > 1000000) page = 1000000;
+  const rawLimit = Number.parseInt(params.get('limit') || params.get('pageSize') || String(ISSUE_PAGE_DEFAULT), 10);
+  const limit = Number.isFinite(rawLimit) ? Math.min(ISSUE_PAGE_MAX, Math.max(1, rawLimit)) : ISSUE_PAGE_DEFAULT;
+  const rawStatus = params.get('status') || params.get('filter') || 'all';
+  const status = rawStatus === 'open' || rawStatus === 'closed' ? rawStatus : 'all';
+  const rawSort = params.get('sort') || 'newest';
+  const sort = rawSort === 'updated' || rawSort === 'comments' ? rawSort : 'newest';
+  const query = String(params.get('q') || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+
+  const statsPromise = env.DB.prepare(
+    `SELECT COUNT(*) AS total,
+            COALESCE(SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END), 0) AS open,
+            COALESCE(SUM(CASE WHEN status = 'closed' THEN 1 ELSE 0 END), 0) AS closed,
+            (SELECT COUNT(*) FROM comments) AS comments
+     FROM issues`
+  ).first();
+
+  const conditions = [];
+  const filterBinds = [];
+  if (status !== 'all') {
+    conditions.push('i.status = ?');
+    filterBinds.push(status);
+  }
+  if (query) {
+    const pattern = '%' + escapeLikePattern(query.toLowerCase()) + '%';
+    conditions.push(
+      `(LOWER(i.title) LIKE ? ESCAPE '!'
+        OR LOWER(i.body) LIKE ? ESCAPE '!'
+        OR LOWER(u.display_name) LIKE ? ESCAPE '!'
+        OR CAST(i.id AS TEXT) = ?
+        OR EXISTS (SELECT 1 FROM comments sc WHERE sc.issue_id = i.id AND LOWER(sc.body) LIKE ? ESCAPE '!'))`
+    );
+    filterBinds.push(pattern, pattern, pattern, query.replace(/^#/, ''), pattern);
+  }
+  const whereSql = conditions.length ? ' WHERE ' + conditions.join(' AND ') : '';
+  const countPromise = env.DB.prepare(
+    `SELECT COUNT(*) AS total FROM issues i JOIN users u ON u.id = i.author_id${whereSql}`
+  ).bind(...filterBinds).first();
+
+  const [statsRow, countRow] = await Promise.all([statsPromise, countPromise]);
+  const total = Number(countRow && countRow.total) || 0;
+  const totalPages = total > 0 ? Math.ceil(total / limit) : 0;
+  if (totalPages > 0 && page > totalPages) page = totalPages;
+  if (total === 0) page = 1;
+  const offset = (page - 1) * limit;
+  let orderBy = 'i.created_at DESC, i.id DESC';
+  if (sort === 'updated') orderBy = 'i.updated_at DESC, i.id DESC';
+  else if (sort === 'comments') orderBy = 'comment_count DESC, i.created_at DESC, i.id DESC';
+
+  const listResult = await env.DB.prepare(
+    `SELECT i.id, i.title, i.body, i.status, i.created_at, i.updated_at, i.closed_at,
+            u.id AS author_id, u.display_name AS author_name, u.role AS author_role,
+            (SELECT COUNT(*) FROM comments cc WHERE cc.issue_id = i.id) AS comment_count
+     FROM issues i JOIN users u ON u.id = i.author_id${whereSql}
+     ORDER BY ${orderBy}
+     LIMIT ? OFFSET ?`
+  ).bind(...filterBinds, limit, offset).all();
+  const issues = (listResult.results || []).map((row) => {
+    const full = mapIssueRow(row);
+    return {
+      id: full.id,
+      title: full.title,
+      excerpt: makeExcerpt(full.body),
+      status: full.status,
+      createdAt: full.createdAt,
+      updatedAt: full.updatedAt,
+      author: full.author,
+      commentCount: full.commentCount
+    };
+  });
+  const stats = {
+    total: Number(statsRow && statsRow.total) || 0,
+    open: Number(statsRow && statsRow.open) || 0,
+    closed: Number(statsRow && statsRow.closed) || 0,
+    comments: Number(statsRow && statsRow.comments) || 0
+  };
+  return json({
+    issues,
+    pagination: { page, pageSize: limit, total, totalPages, hasNext: page < totalPages, hasPrev: page > 1 },
+    stats,
+    serverTime: nowMs()
+  });
+}
+
+async function loadIssueById(env, issueId) {
+  const row = await env.DB.prepare(
+    `SELECT i.id, i.title, i.body, i.status, i.created_at, i.updated_at, i.closed_at,
+            u.id AS author_id, u.display_name AS author_name, u.role AS author_role,
+            c.id AS closed_by_id, c.display_name AS closed_by_name,
+            (SELECT COUNT(*) FROM comments cc WHERE cc.issue_id = i.id) AS comment_count
+     FROM issues i
+     JOIN users u ON u.id = i.author_id
+     LEFT JOIN users c ON c.id = i.closed_by
+     WHERE i.id = ?`
+  ).bind(issueId).first();
+  return row ? mapIssueRow(row) : null;
+}
+
+/** GET /api/issues/:id —— 只加载单个议题的详情，不返回回复列表 */
+async function handleIssueDetail(request, env, issueId) {
+  const issue = await loadIssueById(env, issueId);
+  if (!issue) return fail(404, '这个议题已经不存在了。');
+  return json({ issue });
+}
+
+/** GET /api/issues/:id/comments —— 按议题按需加载该议题的全部留言与嵌套回复 */
+async function handleIssueComments(request, env, issueId) {
+  const [issueRow, commentsResult] = await env.DB.batch([
+    env.DB.prepare('SELECT id FROM issues WHERE id = ?').bind(issueId),
+    env.DB.prepare(
+      `SELECT c.id, c.issue_id, c.body, c.is_admin, c.created_at, c.parent_comment_id,
+              u.id AS author_id, u.display_name AS author_name, u.role AS author_role
+       FROM comments c JOIN users u ON u.id = c.author_id
+       WHERE c.issue_id = ?
+       ORDER BY c.created_at ASC, c.id ASC`
+    ).bind(issueId)
+  ]);
+  if (!issueRow.results || issueRow.results.length === 0) return fail(404, '这个议题已经不存在了。');
+  const comments = (commentsResult.results || []).map((row) => ({
+    id: row.id,
+    body: row.body,
+    isAdmin: Boolean(row.is_admin),
+    createdAt: row.created_at,
+    parentId: row.parent_comment_id || null,
+    author: { id: row.author_id, displayName: row.author_name, role: row.author_role }
   }));
-  return json({ issues, serverTime: nowMs() });
+  return json({ issueId, comments, count: comments.length });
 }
 
 async function handleCreateIssue(request, env) {
@@ -535,7 +666,8 @@ async function route(request, env) {
   if (path === '/api/auth/me' && method === 'GET') return handleMe(request, env);
   if (path === '/api/account/profile' && method === 'PATCH') return handleUpdateProfile(request, env);
   if (path === '/api/account/password' && method === 'POST') return handleChangePassword(request, env);
-  if (path === '/api/forum' && method === 'GET') return handleForum(request, env);
+  // 兼容旧路径：/api/forum 现在等同于分页的 GET /api/issues，不再返回全量留言。
+  if ((path === '/api/issues' || path === '/api/forum') && method === 'GET') return handleListIssues(request, env);
   if (path === '/api/issues' && method === 'POST') return handleCreateIssue(request, env);
   const profileMatch = path.match(/^\/api\/users\/(\d+)\/profile$/);
   if (profileMatch && method === 'GET') {
@@ -543,10 +675,17 @@ async function route(request, env) {
     if (!Number.isSafeInteger(userId) || userId < 1) return fail(404, '没有找到这个用户。');
     return handlePublicProfile(request, env, userId);
   }
+  const issueMatch = path.match(/^\/api\/issues\/(\d+)$/);
+  if (issueMatch && method === 'GET') {
+    const issueId = Number(issueMatch[1]);
+    if (!Number.isSafeInteger(issueId) || issueId < 1) return fail(404, '这个议题已经不存在了。');
+    return handleIssueDetail(request, env, issueId);
+  }
   const match = path.match(/^\/api\/issues\/(\d+)\/(comments|close|reopen)$/);
   if (match) {
     const issueId = Number(match[1]);
     if (!Number.isSafeInteger(issueId) || issueId < 1) return fail(404, '这个议题已经不存在了。');
+    if (match[2] === 'comments' && method === 'GET') return handleIssueComments(request, env, issueId);
     if (match[2] === 'comments' && method === 'POST') return handleCreateComment(request, env, issueId);
     if (match[2] === 'close' && method === 'POST') return handleIssueStatus(request, env, issueId, 'closed');
     if (match[2] === 'reopen' && method === 'POST') return handleIssueStatus(request, env, issueId, 'open');
