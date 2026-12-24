@@ -348,7 +348,7 @@ async function handleForum(request, env) {
        ORDER BY i.created_at DESC, i.id DESC`
     ),
     env.DB.prepare(
-      `SELECT c.id, c.issue_id, c.body, c.is_admin, c.created_at,
+      `SELECT c.id, c.issue_id, c.body, c.is_admin, c.created_at, c.parent_comment_id,
               u.id AS author_id, u.display_name AS author_name, u.role AS author_role
        FROM comments c
        JOIN users u ON u.id = c.author_id
@@ -363,6 +363,7 @@ async function handleForum(request, env) {
       body: row.body,
       isAdmin: Boolean(row.is_admin),
       createdAt: row.created_at,
+      parentId: row.parent_comment_id || null,
       author: { id: row.author_id, displayName: row.author_name, role: row.author_role }
     });
     commentsByIssue.set(row.issue_id, list);
@@ -408,22 +409,75 @@ async function handleCreateComment(request, env, issueId) {
   if (!body.ok) return fail(400, body.error);
   const issue = await env.DB.prepare('SELECT id, status FROM issues WHERE id = ?').bind(issueId).first();
   if (!issue) return fail(404, '这个议题已经不存在了。');
+  let parentId = null;
+  if (parsed.body.parentId !== undefined && parsed.body.parentId !== null && parsed.body.parentId !== '') {
+    const candidate = Number(parsed.body.parentId);
+    if (!Number.isSafeInteger(candidate) || candidate < 1) return fail(400, '要回复的留言不存在。');
+    const parent = await env.DB.prepare('SELECT id, issue_id FROM comments WHERE id = ?').bind(candidate).first();
+    if (!parent || parent.issue_id !== issueId) return fail(400, '要回复的留言不存在或不属于这个议题。');
+    parentId = candidate;
+  }
   const isAdmin = auth.user.role === 'admin';
   if (issue.status === 'closed' && !isAdmin) return fail(403, '该议题已关闭，只有管理员可以继续留言。');
   const now = nowMs();
   // 条件写入：即使议题在请求处理期间被关闭，普通成员的留言也不会落库。
   const result = await env.DB.prepare(
-    `INSERT INTO comments (issue_id, author_id, body, is_admin, created_at)
-     SELECT ?, ?, ?, ?, ?
+    `INSERT INTO comments (issue_id, author_id, body, is_admin, created_at, parent_comment_id)
+     SELECT ?, ?, ?, ?, ?, ?
      WHERE EXISTS (SELECT 1 FROM issues WHERE id = ? AND (status = 'open' OR ? = 1))`
-  ).bind(issueId, auth.user.id, body.value, isAdmin ? 1 : 0, now, issueId, isAdmin ? 1 : 0).run();
+  ).bind(issueId, auth.user.id, body.value, isAdmin ? 1 : 0, now, parentId, issueId, isAdmin ? 1 : 0).run();
   if (!result.meta.changes) {
     const fresh = await env.DB.prepare('SELECT status FROM issues WHERE id = ?').bind(issueId).first();
     if (!fresh) return fail(404, '这个议题已经不存在了。');
     return fail(403, '该议题已关闭，只有管理员可以继续留言。');
   }
   await env.DB.prepare('UPDATE issues SET updated_at = ? WHERE id = ?').bind(now, issueId).run();
-  return json({ ok: true, comment: { id: Number(result.meta.last_row_id), isAdmin, createdAt: now } }, 201);
+  return json({ ok: true, comment: { id: Number(result.meta.last_row_id), isAdmin, createdAt: now, parentId } }, 201);
+}
+
+/* ============================================================
+ * 公开个人资料（只返回可公开信息，绝不包含邮箱或凭据）
+ * ============================================================ */
+
+async function handlePublicProfile(request, env, userId) {
+  const user = await env.DB.prepare(
+    'SELECT id, display_name, role, created_at FROM users WHERE id = ?'
+  ).bind(userId).first();
+  if (!user) return fail(404, '没有找到这个用户。');
+  const [statsResult, issuesResult, commentsResult] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT (SELECT COUNT(*) FROM issues WHERE author_id = ?) AS issues,
+              (SELECT COUNT(*) FROM comments WHERE author_id = ?) AS comments`
+    ).bind(userId, userId),
+    env.DB.prepare(
+      `SELECT id, title, status, created_at
+       FROM issues WHERE author_id = ?
+       ORDER BY created_at DESC, id DESC LIMIT 5`
+    ).bind(userId),
+    env.DB.prepare(
+      `SELECT c.id, c.issue_id, c.body, c.is_admin, c.parent_comment_id, c.created_at, i.title AS issue_title
+       FROM comments c JOIN issues i ON i.id = c.issue_id
+       WHERE c.author_id = ?
+       ORDER BY c.created_at DESC, c.id DESC LIMIT 5`
+    ).bind(userId)
+  ]);
+  const statsRow = (statsResult.results && statsResult.results[0]) || { issues: 0, comments: 0 };
+  return json({
+    profile: {
+      id: user.id,
+      displayName: user.display_name,
+      role: user.role,
+      createdAt: user.created_at,
+      stats: { issues: Number(statsRow.issues) || 0, comments: Number(statsRow.comments) || 0 },
+      recentIssues: (issuesResult.results || []).map((row) => ({
+        id: row.id, title: row.title, status: row.status, createdAt: row.created_at
+      })),
+      recentComments: (commentsResult.results || []).map((row) => ({
+        id: row.id, issueId: row.issue_id, issueTitle: row.issue_title, body: row.body,
+        isAdmin: Boolean(row.is_admin), parentId: row.parent_comment_id || null, createdAt: row.created_at
+      }))
+    }
+  });
 }
 
 async function handleIssueStatus(request, env, issueId, nextStatus) {
@@ -470,6 +524,12 @@ async function route(request, env) {
   if (path === '/api/account/password' && method === 'POST') return handleChangePassword(request, env);
   if (path === '/api/forum' && method === 'GET') return handleForum(request, env);
   if (path === '/api/issues' && method === 'POST') return handleCreateIssue(request, env);
+  const profileMatch = path.match(/^\/api\/users\/(\d+)\/profile$/);
+  if (profileMatch && method === 'GET') {
+    const userId = Number(profileMatch[1]);
+    if (!Number.isSafeInteger(userId) || userId < 1) return fail(404, '没有找到这个用户。');
+    return handlePublicProfile(request, env, userId);
+  }
   const match = path.match(/^\/api\/issues\/(\d+)\/(comments|close|reopen)$/);
   if (match) {
     const issueId = Number(match[1]);
