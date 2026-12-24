@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>网站测试面板 · 我的网站</title>
+  <style>
+    :root {
+      --bg: #f3f6fb;
+      --panel: #ffffff;
+      --panel-soft: #f8fafc;
+      --text: #111827;
+      --muted: #6b7280;
+      --border: #e2e8f0;
+      --accent: #2563eb;
+      --accent-weak: #e0edff;
+      --ok: #15803d;
+      --ok-weak: #ecfdf3;
+      --fail: #dc2626;
+      --fail-weak: #fef2f2;
+      --shadow: 0 8px 30px rgba(15, 23, 42, .06);
+      --topbar-bg: rgba(255, 255, 255, .84);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1220;
+        --panel: #111827;
+        --panel-soft: #0f172a;
+        --text: #f3f4f6;
+        --muted: #9ca3af;
+        --border: #334155;
+        --accent: #60a5fa;
+        --accent-weak: #1e3a5f;
+        --ok: #4ade80;
+        --ok-weak: #12351f;
+        --fail: #f87171;
+        --fail-weak: #3b1313;
+        --shadow: 0 8px 30px rgba(0, 0, 0, .3);
+        --topbar-bg: rgba(11, 18, 32, .84);
+      }
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--text);
+      background: radial-gradient(900px 500px at 50% -10%, var(--accent-weak), transparent 65%), var(--bg);
+      line-height: 1.5;
+    }
+    .wrap { width: 100%; max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+    .topbar {
+      position: sticky; top: 0; z-index: 20;
+      background: var(--topbar-bg);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; flex-wrap: wrap; }
+    .logo { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--text); text-decoration: none; font-size: 16px; }
+    .logo svg { width: 28px; height: 28px; flex: 0 0 auto; }
+    nav { display: flex; gap: 16px; flex-wrap: wrap; }
+    nav a { color: var(--muted); text-decoration: none; font-size: 14px; }
+    nav a:hover { color: var(--accent); }
+    .hero { text-align: center; padding: 52px 0 26px; }
+    .eyebrow { display: inline-block; color: var(--accent); background: var(--accent-weak); border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 700; letter-spacing: .08em; }
+    .hero h1 { font-size: clamp(28px, 5vw, 40px); margin: 14px 0 10px; }
+    .hero p { color: var(--muted); margin: 0; }
+    .panel {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 20px;
+      box-shadow: var(--shadow); padding: clamp(20px, 3vw, 32px); margin-bottom: 24px;
+      scroll-margin-top: 72px;
+    }
+    .panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+    .panel-title { display: flex; gap: 14px; align-items: flex-start; }
+    .step { background: var(--accent-weak); color: var(--accent); font-weight: 800; font-size: 13px; border-radius: 8px; padding: 4px 9px; line-height: 1.4; }
+    h2 { margin: 0; font-size: 22px; }
+    .sub { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+    .btn {
+      font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 10px 18px;
+      background: var(--accent); color: #fff; cursor: pointer;
+      transition: transform .15s ease, box-shadow .15s ease;
+    }
+    .btn:hover { transform: translateY(-1px); box-shadow: 0 5px 14px rgba(37, 99, 235, .3); }
+    .btn:active { transform: translateY(0); }
+    .btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .btn-small { padding: 8px 14px; font-size: 14px; }
+    .btn-ghost { background: var(--accent-weak); color: var(--accent); }
+    .score { display: flex; align-items: center; gap: 18px; background: var(--accent-weak); border-radius: 14px; padding: 16px 20px; margin-bottom: 20px; }
+    .score-num { font-size: 34px; font-weight: 800; letter-spacing: -.02em; white-space: nowrap; }
+    .score-body { flex: 1; min-width: 0; }
+    .score-body strong { font-size: 15px; }
+    .progress { height: 8px; border-radius: 999px; background: var(--border); overflow: hidden; margin-top: 8px; }
+    #progressBar { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 999px; transition: width .4s ease; }
+    .check-group-title { margin: 18px 0 10px; font-size: 13px; font-weight: 700; color: var(--muted); letter-spacing: .05em; }
+    .check-group-title:first-child { margin-top: 0; }
+    .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+    .check-item { display: flex; align-items: center; gap: 9px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 14px; min-width: 0; }
+    .check-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; background: var(--fail); }
+    .check-item.ok .check-dot { background: var(--ok); }
+    .check-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .check-status { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--fail); white-space: nowrap; }
+    .check-item.ok .check-status { color: var(--ok); }
+    .check-item.ok { background: var(--ok-weak); border-color: transparent; }
+    .check-item.fail { background: var(--fail-weak); border-color: transparent; }
+    .note { color: var(--muted); font-size: 12px; margin: 14px 0 0; }
+    .tool-grid, .device-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+    .tool-card { border: 1px solid var(--border); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; background: var(--panel-soft); }
+    .tool-card h3 { font-size: 15px; margin: 0; }
+    .tool-desc { margin: 0; color: var(--muted); font-size: 12px; }
+    .tool-result { margin: 4px 0 0; font-size: 13px; color: var(--muted); min-height: 19px; word-break: break-word; }
+    .tool-result.success { color: var(--ok); font-weight: 600; }
+    .tool-result.error { color: var(--fail); font-weight: 600; }
+    .text-input { width: 100%; min-width: 0; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; font-size: 14px; }
+    .text-input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .device-group + .device-group { margin-top: 22px; }
+    .device-group h3 { font-size: 13px; letter-spacing: .05em; color: var(--muted); margin: 0 0 10px; }
+    .info-card { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--panel-soft); min-width: 0; }
+    .info-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+    .info-value { display: block; font-size: 15px; font-weight: 700; word-break: break-word; }
+    .info-card.wide { grid-column: 1 / -1; }
+    .info-card code { font-size: 12px; font-weight: 400; line-height: 1.6; word-break: break-all; white-space: normal; }
+    .footer { text-align: center; color: var(--muted); font-size: 13px; padding: 8px 0 28px; }
+    .toast {
+      position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 16px);
+      background: #111827; color: #fff; padding: 10px 18px; border-radius: 999px;
+      font-size: 14px; opacity: 0; pointer-events: none; transition: .25s ease; z-index: 99;
+      max-width: calc(100vw - 32px); text-align: center;
+    }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    .forum-count { background: var(--accent-weak); color: var(--accent); font-size: 13px; font-weight: 700; border-radius: 999px; padding: 4px 12px; white-space: nowrap; }
+    .forum-form { background: var(--panel-soft); border: 1px solid var(--border); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .forum-row { display: grid; grid-template-columns: 180px 1fr; gap: 10px; }
+    .forum-textarea { resize: vertical; min-height: 76px; line-height: 1.5; }
+    .forum-form-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .forum-form-foot .note { margin: 0; }
+    .forum-list { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+    .forum-post { border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+    .forum-post-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+    .forum-post-title { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+    .forum-post-meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .forum-post-content { margin: 8px 0 10px; white-space: pre-wrap; word-break: break-word; font-size: 14px; }
+    .forum-post-actions { display: flex; gap: 14px; align-items: center; }
+    .forum-link-btn { font: inherit; font-size: 13px; font-weight: 600; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
+    .forum-link-btn:hover { text-decoration: underline; }
+    .forum-replies { margin-top: 12px; padding-left: 12px; border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+    .forum-reply { font-size: 13px; }
+    .forum-reply-meta { color: var(--muted); font-size: 12px; margin-right: 6px; }
+    .forum-empty { color: var(--muted); text-align: center; padding: 18px; margin: 16px 0 0; border: 1px dashed var(--border); border-radius: 12px; }
+    @media (max-width: 560px) {
+      .topbar-inner { padding: 10px 0; }
+      nav { gap: 12px; }
+      .score { gap: 12px; padding: 14px; }
+      .score-num { font-size: 28px; }
+      .forum-row { grid-template-columns: 1fr; }
+      .forum-post-head { flex-direction: column; gap: 2px; }
+      .forum-post-meta { white-space: normal; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="logo" href="#top" aria-label="我的网站">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect width="24" height="24" rx="6" fill="#2563eb" />
+          <path d="M6 15.5L10.5 10l3 3L18 7.5" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span>我的网站</span>
+      </a>
+      <nav aria-label="页面导航">
+        <a href="#feature-check">功能自检</a>
+        <a href="#interactive">交互测试</a>
+        <a href="#device">设备信息</a>
+        <a href="#forum">最简论坛</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap" id="top">
+    <section class="hero">
+      <span class="eyebrow">SITE TEST DASHBOARD</span>
+      <h1>网站测试面板</h1>
+      <p>自动检查浏览器功能支持情况，查看当前设备的型号与配置，还可以体验最简论坛。</p>
+    </section>
+
+    <!-- 01 功能自检 -->
+    <section class="panel" id="feature-check" aria-labelledby="feature-check-title">
+      <div class="panel-head">
+        <div class="panel-title">
+          <span class="step">01</span>
+          <div>
+            <h2 id="feature-check-title">功能自检</h2>
+            <p class="sub">检测常用浏览器 API 是否可用</p>
+          </div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-small" id="recheckBtn">↻ 重新检测</button>
+      </div>
+      <div class="score" aria-live="polite">
+        <div class="score-num" id="scoreNumber">—</div>
+        <div class="score-body">
+          <strong id="scoreLabel">检测中…</strong>
+          <div class="progress" aria-hidden="true"><span id="progressBar"></span></div>
+        </div>
+      </div>
+      <div id="checkGroups"></div>
+      <p class="note">检测结果取决于当前浏览器版本与安全策略，部分 API 在本地 file:// 页面中可能被限制。</p>
+    </section>
+
+    <!-- 02 交互功能测试 -->
+    <section class="panel" id="interactive" aria-labelledby="interactive-title">
+      <div class="panel-head">
+        <div class="panel-title">
+          <span class="step">02</span>
+          <div>
+            <h2 id="interactive-title">交互功能测试</h2>
+            <p class="sub">亲手试试这些常用交互是否正常</p>
+          </div>
+        </div>
+      </div>
+      <div class="tool-grid">
+        <article class="tool-card">
+          <h3>点击测试</h3>
+          <p class="tool-desc">验证鼠标 / 触摸点击事件</p>
+          <button type="button" class="btn btn-small" id="clickBtn">点我试试</button>
+          <p class="tool-result" id="clickResult">尚未点击</p>
+        </article>
+        <article class="tool-card">
+          <h3>输入测试</h3>
+          <p class="tool-desc">验证文本输入与实时反馈</p>
+          <input class="text-input" id="textInput" type="text" placeholder="输入一些文字…" aria-label="输入测试">
+          <p class="tool-result" id="inputResult">已输入 0 个字符</p>
+        </article>
+        <article class="tool-card">
+          <h3>音效测试</h3>
+          <p class="tool-desc">验证 Web Audio 能否播放声音</p>
+          <button type="button" class="btn btn-small" id="soundBtn">播放提示音</button>
+          <p class="tool-result" id="soundResult">尚未测试</p>
+        </article>
+        <article class="tool-card">
+          <h3>剪贴板测试</h3>
+          <p class="tool-desc">验证复制到剪贴板是否正常</p>
+          <button type="button" class="btn btn-small" id="clipboardBtn">复制测试文字</button>
+          <p class="tool-result" id="clipboardResult">尚未测试</p>
+        </article>
+        <article class="tool-card">
+          <h3>全屏测试</h3>
+          <p class="tool-desc">验证页面全屏切换功能</p>
+          <button type="button" class="btn btn-small" id="fullscreenBtn">进入全屏</button>
+          <p class="tool-result" id="fullscreenResult">尚未测试</p>
+        </article>
+        <article class="tool-card">
+          <h3>本地存储测试</h3>
+          <p class="tool-desc">验证 localStorage 读写是否正常</p>
+          <button type="button" class="btn btn-small" id="storageBtn">写入测试数据</button>
+          <p class="tool-result" id="storageResult">读取中…</p>
+        </article>
+        <article class="tool-card">
+          <h3>弹窗测试</h3>
+          <p class="tool-desc">验证浏览器对话框是否正常</p>
+          <button type="button" class="btn btn-small" id="dialogBtn">弹出确认框</button>
+          <p class="tool-result" id="dialogResult">尚未测试</p>
+        </article>
+        <article class="tool-card">
+          <h3>通知测试</h3>
+          <p class="tool-desc">验证浏览器通知权限与显示</p>
+          <button type="button" class="btn btn-small" id="notifyBtn">发送测试通知</button>
+          <p class="tool-result" id="notifyResult">尚未测试</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- 03 当前设备信息 -->
+    <section class="panel" id="device" aria-labelledby="device-title">
+      <div class="panel-head">
+        <div class="panel-title">
+          <span class="step">03</span>
+          <div>
+            <h2 id="device-title">当前设备信息</h2>
+            <p class="sub">读取浏览器可公开获取的型号与配置</p>
+          </div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-small" id="copyReportBtn">复制测试报告</button>
+      </div>
+      <div id="deviceGroups"><p class="note">正在读取设备信息…</p></div>
+      <p class="note">出于隐私保护，浏览器只会提供有限的设备信息，部分字段可能为估算值或显示“未提供”。</p>
+    </section>
+
+    <!-- 04 最简论坛 -->
+    <section class="panel" id="forum" aria-labelledby="forum-title">
+      <div class="panel-head">
+        <div class="panel-title">
+          <span class="step">04</span>
+          <div>
+            <h2 id="forum-title">最简论坛</h2>
+            <p class="sub">发个帖子，回个帖——数据只保存在当前浏览器</p>
+          </div>
+        </div>
+        <span class="forum-count" id="forumCount">0 个帖子</span>
+      </div>
+
+      <form class="forum-form" id="forumForm">
+        <div class="forum-row">
+          <input class="text-input" id="forumAuthor" type="text" maxlength="20" placeholder="昵称（可选）" aria-label="昵称">
+          <input class="text-input" id="forumTitle" type="text" maxlength="60" placeholder="帖子标题" aria-label="帖子标题" required>
+        </div>
+        <textarea class="text-input forum-textarea" id="forumContent" rows="3" maxlength="500" placeholder="说点什么…" aria-label="帖子内容" required></textarea>
+        <div class="forum-form-foot">
+          <span class="note" id="forumHint">标题和内容为必填项</span>
+          <button type="submit" class="btn btn-small" id="forumSubmitBtn">发布帖子</button>
+        </div>
+      </form>
+
+      <div id="forumList" class="forum-list"></div>
+      <p class="note">本论坛纯前端模拟，帖子只保存在当前浏览器的 localStorage 中，不会上传到任何服务器。</p>
+    </section>
+
+    <footer class="footer">© <span id="year"></span> 我的网站 · 网站测试面板</footer>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+  (function () {
+    'use strict';
+
+    function byId(id) { return document.getElementById(id); }
+
+    var toastTimer = null;
+    function toast(message) {
+      var t = byId('toast');
+      t.textContent = message;
+      t.classList.add('show');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2200);
+    }
+
+    byId('year').textContent = String(new Date().getFullYear());
+
+    /* ================= 01 功能自检 ================= */
+
+    var featureGroups = [
+      {
+        title: '核心功能',
+        items: [
+          ['JavaScript 执行', function () { return true; }],
+          ['DOM 操作', function () {
+            var el = document.createElement('div');
+            el.id = '__dom_test__';
+            document.body.appendChild(el);
+            var ok = document.getElementById('__dom_test__') === el;
+            el.parentNode.removeChild(el);
+            return ok;
+          }],
+          ['事件监听', function () {
+            var el = document.createElement('div'); var hit = false;
+            el.addEventListener('site-test', function () { hit = true; });
+            el.dispatchEvent(new Event('site-test'));
+            return hit;
+          }],
+          ['CSS Flexbox', function () { return typeof CSS !== 'undefined' && CSS.supports('display', 'flex'); }],
+          ['CSS Grid', function () { return typeof CSS !== 'undefined' && CSS.supports('display', 'grid'); }],
+          ['CSS 变量', function () { return typeof CSS !== 'undefined' && CSS.supports('--site-test', '1'); }],
+          ['Canvas 2D', function () { return !!document.createElement('canvas').getContext('2d'); }],
+          ['WebGL', function () {
+            try { var c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; }
+          }],
+          ['localStorage', function () {
+            try { localStorage.setItem('__site_test__', '1'); localStorage.removeItem('__site_test__'); return true; } catch (e) { return false; }
+          }],
+          ['sessionStorage', function () {
+            try { sessionStorage.setItem('__site_test__', '1'); sessionStorage.removeItem('__site_test__'); return true; } catch (e) { return false; }
+          }],
+          ['Cookie', function () { return navigator.cookieEnabled === true; }],
+          ['Fetch API', function () { return typeof window.fetch === 'function'; }],
+          ['定时器', function () { return typeof setTimeout === 'function' && typeof setInterval === 'function'; }],
+          ['Promise', function () { return typeof Promise === 'function' && typeof Promise.resolve === 'function'; }],
+          ['JSON 解析', function () { return JSON.parse('{"ok":true}').ok === true; }]
+        ]
+      },
+      {
+        title: '扩展功能',
+        items: [
+          ['Web Worker', function () { return typeof Worker === 'function'; }],
+          ['Service Worker', function () { return 'serviceWorker' in navigator; }],
+          ['WebSocket', function () { return typeof WebSocket === 'function'; }],
+          ['AudioContext', function () { return typeof (window.AudioContext || window.webkitAudioContext) === 'function'; }],
+          ['剪贴板 API', function () { return !!(navigator.clipboard && navigator.clipboard.writeText); }],
+          ['通知 API', function () { return 'Notification' in window; }],
+          ['定位 API', function () { return 'geolocation' in navigator; }],
+          ['摄像头 / 麦克风', function () { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }],
+          ['IntersectionObserver', function () { return 'IntersectionObserver' in window; }],
+          ['ResizeObserver', function () { return 'ResizeObserver' in window; }],
+          ['全屏 API', function () { return typeof document.documentElement.requestFullscreen === 'function'; }],
+          ['FileReader', function () { return typeof FileReader === 'function'; }],
+          ['触摸支持', function () { return 'ontouchstart' in window || navigator.maxTouchPoints > 0; }],
+          ['深色模式', function () { return typeof window.matchMedia === 'function' && typeof window.matchMedia('(prefers-color-scheme: dark)').matches === 'boolean'; }],
+          ['Web Share', function () { return typeof navigator.share === 'function'; }],
+          ['语音合成', function () { return 'speechSynthesis' in window; }],
+          ['网络信息 API', function () { return !!(navigator.connection || navigator.mozConnection || navigator.webkitConnection); }],
+          ['振动 API', function () { return typeof navigator.vibrate === 'function'; }]
+        ]
+      }
+    ];
+
+    var latestChecks = [];
+
+    function runFeatureChecks() {
+      var container = byId('checkGroups');
+      container.innerHTML = '';
+      latestChecks = [];
+      var passed = 0, total = 0;
+
+      featureGroups.forEach(function (group) {
+        var title = document.createElement('div');
+        title.className = 'check-group-title';
+        title.textContent = group.title;
+        container.appendChild(title);
+
+        var grid = document.createElement('div');
+        grid.className = 'checks';
+
+        group.items.forEach(function (item) {
+          var name = item[0], test = item[1];
+          var ok = false;
+          try { ok = !!test(); } catch (err) { ok = false; }
+          total += 1;
+          if (ok) passed += 1;
+          latestChecks.push({ name: name, ok: ok });
+
+          var row = document.createElement('div');
+          row.className = 'check-item ' + (ok ? 'ok' : 'fail');
+
+          var dot = document.createElement('span');
+          dot.className = 'check-dot';
+          dot.setAttribute('aria-hidden', 'true');
+
+          var nm = document.createElement('span');
+          nm.className = 'check-name';
+          nm.textContent = name;
+
+          var st = document.createElement('span');
+          st.className = 'check-status';
+          st.textContent = ok ? '✓ 可用' : '✕ 不可用';
+
+          row.appendChild(dot); row.appendChild(nm); row.appendChild(st);
+          grid.appendChild(row);
+        });
+        container.appendChild(grid);
+      });
+
+      byId('scoreNumber').textContent = passed + ' / ' + total;
+      byId('scoreLabel').textContent = passed === total
+        ? '全部检测通过，浏览器功能完整'
+        : '通过 ' + passed + ' 项，' + (total - passed) + ' 项不可用';
+      byId('progressBar').style.width = (total ? Math.round(passed / total * 100) : 0) + '%';
+    }
+
+    byId('recheckBtn').addEventListener('click', function () {
+      runFeatureChecks();
+      var passed = latestChecks.filter(function (c) { return c.ok; }).length;
+      toast('已重新检测：' + passed + ' / ' + latestChecks.length + ' 项可用');
+    });
+
+    /* ================= 02 交互功能测试 ================= */
+
+    var clickCount = 0;
+    byId('clickBtn').addEventListener('click', function () {
+      clickCount += 1;
+      var el = byId('clickResult');
+      el.className = 'tool-result success';
+      el.textContent = '✓ 点击事件正常 · 已点击 ' + clickCount + ' 次';
+    });
+
+    byId('textInput').addEventListener('input', function (e) {
+      var value = e.target.value;
+      var out = byId('inputResult');
+      if (!value.length) {
+        out.className = 'tool-result';
+        out.textContent = '已输入 0 个字符';
+        return;
+      }
+      var preview = value.length > 20 ? value.slice(0, 20) + '…' : value;
+      out.className = 'tool-result success';
+      out.textContent = '✓ 输入正常 · ' + value.length + ' 个字符：' + preview;
+    });
+
+    var audioCtx = null;
+    byId('soundBtn').addEventListener('click', function () {
+      var out = byId('soundResult');
+      try {
+        var Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) throw new Error('当前浏览器不支持 AudioContext');
+        if (!audioCtx) audioCtx = new Ctx();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        var osc = audioCtx.createOscillator();
+        var gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 880;
+        gain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.18, audioCtx.currentTime + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.35);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.4);
+        out.className = 'tool-result success';
+        out.textContent = '✓ 已播放 880Hz 提示音';
+      } catch (err) {
+        out.className = 'tool-result error';
+        out.textContent = '✕ 无法播放：' + err.message;
+      }
+    });
+
+    function legacyCopy(text) {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.focus(); ta.select();
+        var ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+      } catch (e) { return false; }
+    }
+
+    async function copyText(text) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch (e) { /* 尝试下面的旧方法 */ }
+      return legacyCopy(text);
+    }
+
+    byId('clipboardBtn').addEventListener('click', async function () {
+      var out = byId('clipboardResult');
+      var ok = await copyText('网页功能测试成功 ✅');
+      out.className = 'tool-result ' + (ok ? 'success' : 'error');
+      out.textContent = ok ? '✓ 已复制：网页功能测试成功 ✅' : '✕ 复制失败（浏览器未授权）';
+    });
+
+    var fsEl = document.documentElement;
+    var requestFS = fsEl.requestFullscreen || fsEl.webkitRequestFullscreen;
+    var exitFS = document.exitFullscreen || document.webkitExitFullscreen;
+    function isFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+
+    byId('fullscreenBtn').addEventListener('click', function () {
+      var out = byId('fullscreenResult');
+      if (isFullscreen()) { if (exitFS) exitFS.call(document); return; }
+      if (!requestFS) {
+        out.className = 'tool-result error';
+        out.textContent = '✕ 当前浏览器不支持全屏 API';
+        return;
+      }
+      var p = requestFS.call(fsEl);
+      if (p && p.catch) p.catch(function (err) {
+        out.className = 'tool-result error';
+        out.textContent = '✕ 无法进入全屏：' + err.message;
+      });
+    });
+
+    function onFullscreenChange() {
+      var out = byId('fullscreenResult');
+      var btn = byId('fullscreenBtn');
+      if (isFullscreen()) {
+        btn.textContent = '退出全屏';
+        out.className = 'tool-result success';
+        out.textContent = '✓ 已进入全屏';
+      } else {
+        btn.textContent = '进入全屏';
+        out.className = 'tool-result success';
+        out.textContent = '✓ 全屏功能正常，已退出全屏';
+      }
+    }
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+
+    (function initStorageStatus() {
+      var out = byId('storageResult');
+      try {
+        var last = localStorage.getItem('site_test_last_visit');
+        out.textContent = last ? '上次访问：' + new Date(Number(last)).toLocaleString('zh-CN') : '暂无记录，点击按钮写入';
+      } catch (e) {
+        out.className = 'tool-result error';
+        out.textContent = '✕ 本地存储不可用';
+      }
+    })();
+
+    byId('storageBtn').addEventListener('click', function () {
+      var out = byId('storageResult');
+      try {
+        var now = Date.now();
+        localStorage.setItem('site_test_last_visit', String(now));
+        out.className = 'tool-result success';
+        out.textContent = '✓ 已写入 localStorage：' + new Date(now).toLocaleString('zh-CN');
+      } catch (err) {
+        out.className = 'tool-result error';
+        out.textContent = '✕ 写入失败：' + err.message;
+      }
+    });
+
+    byId('dialogBtn').addEventListener('click', function () {
+      var result = window.confirm('弹窗测试：点击“确定”表示弹窗功能正常。');
+      var out = byId('dialogResult');
+      out.className = 'tool-result success';
+      out.textContent = result ? '✓ 弹窗正常：你点了“确定”' : '弹窗已显示：你点了“取消”';
+    });
+
+    byId('notifyBtn').addEventListener('click', async function () {
+      var out = byId('notifyResult');
+      if (!('Notification' in window)) {
+        out.className = 'tool-result error';
+        out.textContent = '✕ 当前浏览器不支持通知 API';
+        return;
+      }
+      try {
+        var permission = Notification.permission;
+        if (permission === 'default') permission = await Notification.requestPermission();
+        if (permission === 'granted') {
+          new Notification('网站功能测试', { body: '通知功能正常 ✅' });
+          out.className = 'tool-result success';
+          out.textContent = '✓ 已发送测试通知';
+        } else {
+          out.className = 'tool-result error';
+          out.textContent = '✕ 未获得通知权限（' + permission + '）';
+        }
+      } catch (err) {
+        out.className = 'tool-result error';
+        out.textContent = '✕ 通知失败：' + err.message;
+      }
+    });
+
+    /* ================= 03 当前设备信息 ================= */
+
+    function getBrowserInfo() {
+      var ua = navigator.userAgent;
+      var m;
+      if (/MicroMessenger\//.test(ua)) return '微信内置浏览器';
+      if ((m = ua.match(/Edg\/([\d.]+)/))) return 'Microsoft Edge ' + m[1];
+      if ((m = ua.match(/OPR\/([\d.]+)/))) return 'Opera ' + m[1];
+      if ((m = ua.match(/Firefox\/([\d.]+)/))) return 'Firefox ' + m[1];
+      if ((m = ua.match(/Chrome\/([\d.]+)/))) return 'Chrome ' + m[1];
+      if ((m = ua.match(/Version\/([\d.]+).*Safari/))) return 'Safari ' + m[1];
+      return '未知浏览器';
+    }
+
+    function getOSInfo() {
+      var ua = navigator.userAgent;
+      var m = ua.match(/Windows NT ([\d.]+)/);
+      if (m) return m[1] === '10.0' ? 'Windows 10 / 11' : 'Windows ' + m[1];
+      if ((m = ua.match(/Android\s([\d.]+)/))) return 'Android ' + m[1];
+      if ((m = ua.match(/OS (\d+)[_\d]* like Mac OS X/))) return 'iOS ' + m[1];
+      if (/Mac OS X/.test(ua)) return 'macOS';
+      if (/CrOS/.test(ua)) return 'Chrome OS';
+      if (/Linux/.test(ua)) return 'Linux';
+      return '未知系统';
+    }
+
+    function getDeviceType() {
+      var ua = navigator.userAgent;
+      if (/iPad|Tablet|PlayBook|Silk/.test(ua)) return '平板电脑';
+      if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) return '平板电脑';
+      if (/Android/.test(ua) && !/Mobile/.test(ua)) return '平板电脑';
+      if (/Mobi|iPhone|iPod|Android/.test(ua)) return '手机';
+      return '桌面电脑';
+    }
+
+    function parseDeviceModelFallback() {
+      var ua = navigator.userAgent;
+      var m = ua.match(/Android [\d.]+;\s*([^)]+)\)/);
+      if (m) {
+        var parts = m[1].split(';');
+        var candidate = parts[parts.length - 1].replace(/\s*Build\/.*$/, '').trim();
+        if (candidate && candidate !== 'K' && candidate !== 'wv') return candidate;
+      }
+      if (/iPhone/.test(ua)) return 'iPhone';
+      if (/iPad/.test(ua)) return 'iPad';
+      if (/Macintosh/.test(ua)) return 'Mac（未提供具体型号）';
+      if (/Windows NT/.test(ua)) return 'PC（未提供具体型号）';
+      if (/Linux/.test(ua)) return 'Linux 设备（未提供具体型号）';
+      return '未知设备';
+    }
+
+    function getGPUInfo() {
+      try {
+        var c = document.createElement('canvas');
+        var gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+        if (!gl) return 'WebGL 不可用';
+        var ext = gl.getExtension('WEBGL_debug_renderer_info');
+        if (ext) return gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || gl.getParameter(gl.RENDERER) || '未知';
+        return gl.getParameter(gl.RENDERER) || '未知';
+      } catch (e) { return '未知'; }
+    }
+
+    function getNetworkInfo() {
+      var c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      if (!c) return '浏览器未提供';
+      var parts = [];
+      if (c.effectiveType) parts.push(String(c.effectiveType).toUpperCase());
+      if (typeof c.downlink === 'number') parts.push(c.downlink + ' Mbps');
+      if (typeof c.rtt === 'number') parts.push(c.rtt + ' ms');
+      return parts.length ? parts.join(' · ') : '浏览器未提供';
+    }
+
+    function getOrientationInfo() {
+      var t = (screen.orientation && screen.orientation.type) || '';
+      if (t.indexOf('portrait') !== -1) return '竖屏';
+      if (t.indexOf('landscape') !== -1) return '横屏';
+      if (typeof window.orientation === 'number') return Math.abs(window.orientation) === 90 ? '横屏' : '竖屏';
+      return '未知';
+    }
+
+    function getTimezoneInfo() {
+      var tz = '';
+      try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+      var off = new Date().getTimezoneOffset();
+      var sign = off <= 0 ? '+' : '-';
+      var mins = Math.abs(off);
+      var hh = Math.floor(mins / 60);
+      var mm = mins % 60;
+      var utc = 'UTC' + sign + hh + (mm ? ':' + String(mm).padStart(2, '0') : '');
+      return tz ? tz + '（' + utc + '）' : utc;
+    }
+
+    async function getBatteryInfo() {
+      try {
+        if (typeof navigator.getBattery !== 'function') return '浏览器未提供';
+        var b = await navigator.getBattery();
+        return Math.round(b.level * 100) + '% · ' + (b.charging ? '充电中' : '未充电');
+      } catch (e) { return '浏览器未提供'; }
+    }
+
+    async function collectDeviceInfo() {
+      var high = {};
+      if (navigator.userAgentData && typeof navigator.userAgentData.getHighEntropyValues === 'function') {
+        try {
+          high = await navigator.userAgentData.getHighEntropyValues(['model', 'platformVersion', 'architecture', 'bitness', 'fullVersionList']);
+        } catch (e) { high = {}; }
+      }
+
+      var model = (high && high.model) ? high.model : parseDeviceModelFallback();
+      if (!model) model = parseDeviceModelFallback();
+
+      var arch = '浏览器未提供';
+      if (high && (high.architecture || high.bitness)) {
+        arch = (high.architecture || '未知') + (high.bitness ? ' · ' + high.bitness + ' 位' : '');
+      } else if (navigator.platform) {
+        arch = navigator.platform;
+      }
+
+      var battery = await getBatteryInfo();
+      var connType = getNetworkInfo();
+
+      return [
+        {
+          title: '设备',
+          items: [
+            { label: '设备型号', value: model },
+            { label: '设备类型', value: getDeviceType() },
+            { label: '操作系统', value: getOSInfo() },
+            { label: '浏览器', value: getBrowserInfo() },
+            { label: '平台', value: navigator.platform || '未知' },
+            { label: '架构', value: arch }
+          ]
+        },
+        {
+          title: '屏幕',
+          items: [
+            { label: '屏幕分辨率', value: screen.width + ' × ' + screen.height },
+            { label: '窗口视口', value: window.innerWidth + ' × ' + window.innerHeight },
+            { label: '像素比', value: (window.devicePixelRatio || 1).toFixed(2) + 'x' },
+            { label: '色深', value: screen.colorDepth + ' 位' },
+            { label: '屏幕方向', value: getOrientationInfo() }
+          ]
+        },
+        {
+          title: '硬件',
+          items: [
+            { label: 'CPU 核心数', value: navigator.hardwareConcurrency ? navigator.hardwareConcurrency + ' 核' : '浏览器未提供' },
+            { label: '设备内存', value: navigator.deviceMemory ? navigator.deviceMemory + ' GB（估算）' : '浏览器未提供' },
+            { label: 'GPU 渲染器', value: getGPUInfo(), wide: true },
+            { label: '触控点数', value: (navigator.maxTouchPoints || 0) + ' 点' },
+            { label: '电池状态', value: battery }
+          ]
+        },
+        {
+          title: '环境',
+          items: [
+            { label: '网络状态', value: navigator.onLine ? '在线' : '离线' },
+            { label: '网络类型', value: connType },
+            { label: '语言', value: (navigator.languages && navigator.languages.length) ? navigator.languages.join(', ') : (navigator.language || '未知') },
+            { label: '时区', value: getTimezoneInfo() },
+            { label: '当前时间', value: new Date().toLocaleString('zh-CN') }
+          ]
+        },
+        {
+          title: '其他',
+          items: [
+            { label: 'User-Agent', value: navigator.userAgent, wide: true, code: true }
+          ]
+        }
+      ];
+    }
+
+    var deviceInfoGroups = [];
+
+    function renderDeviceInfo(groups) {
+      var container = byId('deviceGroups');
+      container.innerHTML = '';
+      groups.forEach(function (group) {
+        var section = document.createElement('div');
+        section.className = 'device-group';
+
+        var h = document.createElement('h3');
+        h.textContent = group.title;
+        section.appendChild(h);
+
+        var grid = document.createElement('div');
+        grid.className = 'device-grid';
+
+        group.items.forEach(function (item) {
+          var card = document.createElement('div');
+          card.className = 'info-card' + (item.wide ? ' wide' : '');
+
+          var label = document.createElement('span');
+          label.className = 'info-label';
+          label.textContent = item.label;
+
+          var value = document.createElement(item.code ? 'code' : 'span');
+          value.className = 'info-value';
+          value.textContent = item.value;
+
+          card.appendChild(label);
+          card.appendChild(value);
+          grid.appendChild(card);
+        });
+
+        section.appendChild(grid);
+        container.appendChild(section);
+      });
+    }
+
+    function buildReport() {
+      var lines = ['网站测试报告', '生成时间：' + new Date().toLocaleString('zh-CN'), '', '【设备信息】'];
+      deviceInfoGroups.forEach(function (group) {
+        lines.push('· ' + group.title);
+        group.items.forEach(function (item) { lines.push('  ' + item.label + '：' + item.value); });
+      });
+      var passed = latestChecks.filter(function (c) { return c.ok; }).length;
+      lines.push('', '【功能自检】通过 ' + passed + ' / ' + latestChecks.length + ' 项');
+      latestChecks.forEach(function (c) { lines.push((c.ok ? '  ✓ ' : '  ✕ ') + c.name); });
+      return lines.join('\n');
+    }
+
+    byId('copyReportBtn').addEventListener('click', async function () {
+      var ok = await copyText(buildReport());
+      toast(ok ? '已复制测试报告到剪贴板' : '复制失败，请手动选择文本复制');
+    });
+
+    (async function initDeviceInfo() {
+      try {
+        deviceInfoGroups = await collectDeviceInfo();
+        renderDeviceInfo(deviceInfoGroups);
+      } catch (err) {
+        byId('deviceGroups').textContent = '读取设备信息失败：' + err.message;
+      }
+    })();
+
+    /* ================= 04 最简论坛 ================= */
+
+    var FORUM_KEY = 'site_forum_posts_v1';
+    var forumPosts = [];
+
+    function loadForumPosts() {
+      try {
+        var raw = localStorage.getItem(FORUM_KEY);
+        if (!raw) return [];
+        var data = JSON.parse(raw);
+        if (!Array.isArray(data)) return [];
+        return data.filter(function (p) {
+          return p && typeof p.title === 'string' && typeof p.content === 'string';
+        }).map(function (p) {
+          return {
+            id: String(p.id || (Date.now() + Math.random())),
+            title: p.title,
+            content: p.content,
+            author: p.author || '匿名访客',
+            time: p.time || Date.now(),
+            replies: Array.isArray(p.replies) ? p.replies : []
+          };
+        });
+      } catch (e) { return []; }
+    }
+
+    function saveForumPosts() {
+      try { localStorage.setItem(FORUM_KEY, JSON.stringify(forumPosts)); return true; }
+      catch (e) { toast('论坛数据保存失败：' + e.message); return false; }
+    }
+
+    function forumTime(ts) { return new Date(ts).toLocaleString('zh-CN'); }
+
+    function forumAuthor() {
+      var value = byId('forumAuthor').value.trim();
+      return value || '匿名访客';
+    }
+
+    function renderForum() {
+      var list = byId('forumList');
+      list.innerHTML = '';
+      byId('forumCount').textContent = forumPosts.length + ' 个帖子';
+
+      if (forumPosts.length === 0) {
+        var empty = document.createElement('p');
+        empty.className = 'forum-empty';
+        empty.textContent = '还没有帖子，来发第一帖吧！';
+        list.appendChild(empty);
+        return;
+      }
+
+      forumPosts.slice().sort(function (a, b) { return b.time - a.time; }).forEach(function (post) {
+        var article = document.createElement('article');
+        article.className = 'forum-post';
+
+        var head = document.createElement('div');
+        head.className = 'forum-post-head';
+
+        var title = document.createElement('h3');
+        title.className = 'forum-post-title';
+        title.textContent = post.title;
+
+        var meta = document.createElement('span');
+        meta.className = 'forum-post-meta';
+        meta.textContent = post.author + ' · ' + forumTime(post.time);
+
+        head.appendChild(title);
+        head.appendChild(meta);
+
+        var content = document.createElement('p');
+        content.className = 'forum-post-content';
+        content.textContent = post.content;
+
+        var actions = document.createElement('div');
+        actions.className = 'forum-post-actions';
+
+        var replyBtn = document.createElement('button');
+        replyBtn.type = 'button';
+        replyBtn.className = 'forum-link-btn';
+        replyBtn.textContent = '回复（' + post.replies.length + '）';
+        replyBtn.addEventListener('click', function () { addForumReply(post.id); });
+
+        var delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'forum-link-btn';
+        delBtn.textContent = '删除';
+        delBtn.addEventListener('click', function () { deleteForumPost(post.id); });
+
+        actions.appendChild(replyBtn);
+        actions.appendChild(delBtn);
+
+        article.appendChild(head);
+        article.appendChild(content);
+        article.appendChild(actions);
+
+        if (post.replies.length) {
+          var replies = document.createElement('div');
+          replies.className = 'forum-replies';
+          post.replies.forEach(function (reply) {
+            var row = document.createElement('div');
+            row.className = 'forum-reply';
+            var rm = document.createElement('span');
+            rm.className = 'forum-reply-meta';
+            rm.textContent = (reply.author || '匿名访客') + ' · ' + forumTime(reply.time || 0);
+            var rt = document.createElement('span');
+            rt.textContent = reply.text;
+            row.appendChild(rm);
+            row.appendChild(rt);
+            replies.appendChild(row);
+          });
+          article.appendChild(replies);
+        }
+
+        list.appendChild(article);
+      });
+    }
+
+    function addForumReply(id) {
+      var text = window.prompt('回复内容：');
+      if (text === null) return;
+      text = text.trim();
+      if (!text) return;
+      for (var i = 0; i < forumPosts.length; i++) {
+        if (forumPosts[i].id === id) {
+          forumPosts[i].replies.push({ author: forumAuthor(), text: text, time: Date.now() });
+          saveForumPosts();
+          renderForum();
+          toast('回复成功');
+          return;
+        }
+      }
+    }
+
+    function deleteForumPost(id) {
+      if (!window.confirm('确定要删除这篇帖子吗？')) return;
+      forumPosts = forumPosts.filter(function (p) { return p.id !== id; });
+      saveForumPosts();
+      renderForum();
+      toast('帖子已删除');
+    }
+
+    byId('forumForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var title = byId('forumTitle').value.trim();
+      var content = byId('forumContent').value.trim();
+      var hint = byId('forumHint');
+      if (!title || !content) {
+        hint.textContent = '⚠ 请填写标题和内容';
+        return;
+      }
+      forumPosts.push({
+        id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+        title: title,
+        content: content,
+        author: forumAuthor(),
+        time: Date.now(),
+        replies: []
+      });
+      saveForumPosts();
+      byId('forumTitle').value = '';
+      byId('forumContent').value = '';
+      hint.textContent = '已发布 ✓';
+      renderForum();
+      toast('帖子已发布');
+    });
+
+    forumPosts = loadForumPosts();
+    renderForum();
+
+    /* 启动功能自检 */
+    runFeatureChecks();
+  })();
+  </script>
+</body>
+</html>
