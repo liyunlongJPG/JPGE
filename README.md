@@ -33,6 +33,8 @@ Cloudflare D1 数据库（jpge-forum）
 - 登录后由服务端 `/api/auth/me` 返回有效角色，界面自动显示「网站管理员」「管理员」或普通成员身份。
 - **网站管理员**可以关闭/重开议题、在已关闭议题下留言，还可以在成员公开资料中任命普通成员为管理员，或撤销已任命的管理员。
 - **普通管理员**由网站管理员任命，拥有相同的议题管理权限，但**没有任命或撤销管理员的权利**；界面不显示任命操作，直接调用任命接口也会被服务端以 `403` 拒绝。撤销后其权限立即失效。
+- **帖子治理**：网站管理员和普通管理员都可以在帖子详情页点击「隐藏帖子」或「删除帖子」。隐藏帖不会出现在普通成员和访客的列表、搜索、公开资料、统计与直链中，只有管理员可在列表的「已隐藏」筛选项和管理员详情接口中查看，并可「取消隐藏」恢复公开可见。隐藏状态与开放/关闭状态独立，隐藏不会删除内容。
+- **永久删除**需要二次确认，会同时删除帖子下的全部留言与嵌套回复，无法恢复；普通成员和访客没有隐藏、恢复或删除权限，服务端对越权请求返回 `403`，对非管理员读取隐藏内容返回中性的 `404`。
 - 普通成员和访客不能留言/回复已关闭的议题。上述权限均由 Worker 服务端强制校验。
 - 侧栏「注册成员」卡片显示注册总人数和成员列表，支持超过 8 人时分页加载更多，展示昵称、公开角色和加入日期，不含邮箱；点击成员即可查看公开资料，网站管理员可在此执行任免。
 - 账号管理页（`#/account`）支持查看身份与活动统计、修改显示昵称、修改密码、退出登录。
@@ -59,20 +61,23 @@ Cloudflare D1 数据库（jpge-forum）
 | GET | `/api/auth/me` | 当前登录账号及角色 |
 | PATCH | `/api/account/profile` | 修改显示昵称 |
 | POST | `/api/account/password` | 验证当前密码后更新密码 |
-| GET | `/api/issues` | 服务端分页议题列表。支持 `page`（默认 1）、`limit`（默认 8，最大 50）、`status=all\|open\|closed`、`sort=newest\|updated\|comments`、`q` 搜索；只返回当前页摘要、`commentCount`、分页元数据和全局统计，不返回回复内容 |
-| GET | `/api/issues/:id` | 按 ID 加载单个议题详情（正文、作者、状态、关闭者），不附带回复 |
-| GET | `/api/issues/:id/comments` | 按议题按需加载该议题的留言与多级回复 |
+| GET | `/api/issues` | 服务端分页议题列表。支持 `page`（默认 1）、`limit`（默认 8，最大 50）、`status=all\|open\|closed`、`sort=newest\|updated\|comments`、`q` 搜索；管理员另支持 `visibility=hidden\|all`（默认 `visible`）。只返回当前页摘要、`commentCount`、分页元数据和公开统计；管理员响应额外包含隐藏数量与 `hiddenAt/hiddenBy`，不返回回复内容 |
+| GET | `/api/issues/:id` | 按 ID 加载单个议题详情（正文、作者、状态、关闭者、隐藏信息），不附带回复；隐藏帖仅管理员可读，其他访客得到 `404` |
+| GET | `/api/issues/:id/comments` | 按议题按需加载该议题的留言与多级回复；隐藏帖的回复仅管理员可读 |
 | POST | `/api/issues` | 登录账号提交议题 |
 | POST | `/api/issues/:id/comments` | 留言或回复，可选 `parentId` 指向同一议题下的留言；关闭后的议题仅管理员可写 |
 | POST | `/api/issues/:id/close` | 管理员关闭议题 |
 | POST | `/api/issues/:id/reopen` | 管理员重新开启议题 |
+| POST | `/api/issues/:id/hide` | 管理员隐藏帖子；重复调用幂等，返回 `hiddenAt` |
+| POST | `/api/issues/:id/unhide` | 管理员取消隐藏，恢复公开可见 |
+| DELETE | `/api/issues/:id` | 管理员永久删除帖子并级联删除其留言与嵌套回复；兼容 `POST /api/issues/:id/delete` |
 | GET | `/api/users/:id/profile` | 公开成员资料与最近动态（不含私有字段） |
 | GET | `/api/members` | 公开注册成员目录，支持 `page`、`limit`（默认 8）；返回昵称、公开角色、加入时间与总注册人数，不含邮箱 |
 | POST | `/api/admin/users/:id/role` | 仅网站管理员可调用；`role` 为 `admin` 任命普通管理员，为 `member` 撤销任命的普通管理员。普通管理员调用返回 `403`，网站管理员身份不可通过此接口修改 |
 
 `GET /api/forum` 保留为 `/api/issues` 的兼容别名，同样只返回分页列表，不再返回全量议题与回复。
 
-前端列表页每页 8 条；筛选、搜索、排序均在服务端执行并写入 URL 状态，刷新或从详情返回时会恢复页码与条件。列表阶段只调用 `/api/issues`；打开某个议题时才并行请求 `/api/issues/:id` 与 `/api/issues/:id/comments`。
+前端列表页每页 8 条；筛选、搜索、排序均在服务端执行并写入 URL 状态，刷新或从详情返回时会恢复页码与条件。列表阶段只调用 `/api/issues`；打开某个议题时才并行请求 `/api/issues/:id` 与 `/api/issues/:id/comments`。管理员登录后新增「已隐藏」筛选，隐藏帖子使用专门的徽标和管理员可见提示。
 
 ## 本地开发与部署
 
