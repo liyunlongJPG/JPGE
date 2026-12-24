@@ -17,6 +17,14 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_single_admin ON users(role) WHERE role = 'admin';
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 
+-- 由网站管理员任命的普通管理员。拥有议题管理权限，但没有任命/撤销管理员的权利。
+-- users.role = 'admin' 的唯一初始账号是网站管理员；其他管理员只存在于此表。
+CREATE TABLE IF NOT EXISTS moderator_appointments (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  appointed_by INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  appointed_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
