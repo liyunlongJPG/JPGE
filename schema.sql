@@ -43,10 +43,13 @@ CREATE TABLE IF NOT EXISTS issues (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   closed_at INTEGER,
-  closed_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+  closed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  hidden_at INTEGER,
+  hidden_by INTEGER REFERENCES users(id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS idx_issues_created ON issues(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_issues_status ON issues(status);
+CREATE INDEX IF NOT EXISTS idx_issues_hidden ON issues(hidden_at);
 
 CREATE TABLE IF NOT EXISTS comments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
