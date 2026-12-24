@@ -19,6 +19,9 @@ const JSON_HEADERS = {
   'cache-control': 'no-store',
   'x-content-type-options': 'nosniff'
 };
+// 微信站点管理员验证文件：由 Worker 直接提供，避免 Git 自动构建时丢失验证文件。
+const WECHAT_VERIFY_PATH = '/b1c34f41c0005584321d1dfabf56b6c4.txt';
+const WECHAT_VERIFY_CONTENT = '0a5dc2de4969b321da17574b4e31a2795db4b5d6';
 const DUMMY_SALT = new Uint8Array([
   0x6a, 0x70, 0x67, 0x65, 0x2d, 0x64, 0x75, 0x6d, 0x6d, 0x79, 0x2d, 0x73, 0x61, 0x6c, 0x74, 0x21
 ]);
@@ -507,11 +510,21 @@ async function handleIssueStatus(request, env, issueId, nextStatus) {
 async function route(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
+  const method = request.method.toUpperCase();
+  if (path === WECHAT_VERIFY_PATH && (method === 'GET' || method === 'HEAD')) {
+    return new Response(method === 'HEAD' ? null : WECHAT_VERIFY_CONTENT, {
+      status: 200,
+      headers: {
+        'content-type': 'text/plain; charset=utf-8',
+        'cache-control': 'public, max-age=300',
+        'x-content-type-options': 'nosniff'
+      }
+    });
+  }
   if (!path.startsWith('/api/')) {
     if (env.ASSETS) return env.ASSETS.fetch(request);
     return fail(404, 'Not Found');
   }
-  const method = request.method.toUpperCase();
   if (path === '/api/health' && method === 'GET') {
     const row = await env.DB.prepare('SELECT 1 AS ok').first();
     return json({ ok: Boolean(row && row.ok === 1), service: 'jpge-forum', database: 'd1', time: nowMs() });
