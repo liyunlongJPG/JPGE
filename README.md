@@ -16,7 +16,7 @@ Cloudflare Worker（src/worker.js）
 Cloudflare D1 数据库（jpge-forum）
 ```
 
-- `index.html`：论坛前端、独立账号管理页（`#/account`）及保留的「网站测试」功能。
+- `index.html`：论坛前端（服务端分页列表、按议题异步加载回复）、独立账号管理页（`#/account`）及保留的「网站测试」功能。
 - 「网站测试」保留功能自检、交互测试和设备信息；旧版本地「最简论坛」已移除。
 - `src/worker.js`：REST API、注册登录、会话管理、账号资料、议题/留言业务与权限校验。
 - `schema.sql`：D1 表结构和索引。
@@ -53,12 +53,18 @@ Cloudflare D1 数据库（jpge-forum）
 | GET | `/api/auth/me` | 当前登录账号及角色 |
 | PATCH | `/api/account/profile` | 修改显示昵称 |
 | POST | `/api/account/password` | 验证当前密码后更新密码 |
-| GET | `/api/forum` | 读取云端议题与留言（不返回邮箱和密码字段） |
+| GET | `/api/issues` | 服务端分页议题列表。支持 `page`（默认 1）、`limit`（默认 8，最大 50）、`status=all\|open\|closed`、`sort=newest\|updated\|comments`、`q` 搜索；只返回当前页摘要、`commentCount`、分页元数据和全局统计，不返回回复内容 |
+| GET | `/api/issues/:id` | 按 ID 加载单个议题详情（正文、作者、状态、关闭者），不附带回复 |
+| GET | `/api/issues/:id/comments` | 按议题按需加载该议题的留言与多级回复 |
 | POST | `/api/issues` | 登录账号提交议题 |
 | POST | `/api/issues/:id/comments` | 留言或回复，可选 `parentId` 指向同一议题下的留言；关闭后的议题仅管理员可写 |
 | POST | `/api/issues/:id/close` | 管理员关闭议题 |
 | POST | `/api/issues/:id/reopen` | 管理员重新开启议题 |
 | GET | `/api/users/:id/profile` | 公开成员资料与最近动态（不含私有字段） |
+
+`GET /api/forum` 保留为 `/api/issues` 的兼容别名，同样只返回分页列表，不再返回全量议题与回复。
+
+前端列表页每页 8 条；筛选、搜索、排序均在服务端执行并写入 URL 状态，刷新或从详情返回时会恢复页码与条件。列表阶段只调用 `/api/issues`；打开某个议题时才并行请求 `/api/issues/:id` 与 `/api/issues/:id/comments`。
 
 ## 本地开发与部署
 
