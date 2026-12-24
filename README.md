@@ -1,1 +1,77 @@
-# JPGE
+# JPGE 社区
+
+一个部署在 Cloudflare Workers 上的论坛，使用 D1（SQLite）存储云端数据，支持邮箱注册登录、议题、留言和管理员权限控制。
+
+线上地址：<https://jpgelcga.xyz/>
+
+## 架构
+
+```text
+浏览器（单页应用，托管于 Workers Static Assets）
+        │  HTTPS / 同源 fetch + HttpOnly 会话 Cookie
+        ▼
+Cloudflare Worker（src/worker.js）
+        │  参数化 SQL
+        ▼
+Cloudflare D1 数据库（jpge-forum）
+```
+
+- `index.html`：论坛前端、独立账号管理页（`#/account`）及保留的「网站测试」功能。
+- `src/worker.js`：REST API、注册登录、会话管理、账号资料、议题/留言业务与权限校验。
+- `schema.sql`：D1 表结构和索引。
+- `wrangler.jsonc`：Worker、静态资源和 D1 绑定配置。
+- `.assetsignore`：只把前端公开资源上传为静态资源，后端源码和配置不会被公开。
+
+## 账号与权限
+
+- 使用邮箱 + 密码注册；邮箱统一转小写后存储并唯一约束。
+- 首个注册的账号自动成为管理员（`role = admin`），后续账号为普通成员（`role = member`）。
+- 登录后由服务端 `/api/auth/me` 返回账号角色，界面自动显示管理员标识及可用操作。
+- 管理员可关闭/重新开启议题；议题关闭后，普通成员和访客均不能留言，管理员仍可留言或重开。该限制在 Worker 服务端强制校验，无法通过绕过界面调用接口突破。
+- 账号管理页（`#/account`）支持查看身份与活动统计、修改显示昵称、修改密码、退出登录。
+
+## 安全设计
+
+- 密码：每账号随机 128 位盐 + PBKDF2-HMAC-SHA256（100,000 次迭代），仅保存派生值；不保存明文。
+- 会话：256 位随机会话令牌，通过 `HttpOnly; SameSite=Lax; Secure` Cookie 传递；D1 只保存令牌的 SHA-256 摘要，30 天过期。修改密码会撤销该账号的其他会话。
+- 输入：客户端与服务端双重校验邮箱、昵称、密码、标题、留言长度；用户内容一律用 DOM `textContent` 写入页面，防止脚本注入。
+- SQL：全部使用预编译参数绑定。
+- 写接口：要求 `application/json` 并校验同源 `Origin`，降低 CSRF 风险；错误信息不会泄露密码、邮箱注册状态之外的敏感数据（登录统一返回“邮箱或密码不正确”）。
+- 数据库结构：外键约束 + 唯一索引保证邮箱唯一，并限制并发引导时最多只有一个管理员。
+
+## API 摘要
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/health` | Worker 与 D1 健康检查 |
+| POST | `/api/auth/register` | 邮箱注册并自动登录 |
+| POST | `/api/auth/login` | 邮箱密码登录 |
+| POST | `/api/auth/logout` | 退出登录并撤销当前会话 |
+| GET | `/api/auth/me` | 当前登录账号及角色 |
+| PATCH | `/api/account/profile` | 修改显示昵称 |
+| POST | `/api/account/password` | 验证当前密码后更新密码 |
+| GET | `/api/forum` | 读取云端议题与留言（不返回邮箱和密码字段） |
+| POST | `/api/issues` | 登录账号提交议题 |
+| POST | `/api/issues/:id/comments` | 留言（关闭后的议题仅管理员可写） |
+| POST | `/api/issues/:id/close` | 管理员关闭议题 |
+| POST | `/api/issues/:id/reopen` | 管理员重新开启议题 |
+
+## 本地开发与部署
+
+需要 Node.js 20+ 和 Wrangler 4。
+
+```bash
+# 1. 初始化本地 D1
+npx wrangler d1 execute jpge-forum --local --file schema.sql
+
+# 2. 启动完整本地 Worker（含静态资源、API、本地 D1）
+npx wrangler dev
+
+# 3. 首次部署前初始化远程 D1
+npx wrangler d1 execute jpge-forum --remote --file schema.sql
+
+# 4. 部署 Worker 与静态资源
+npx wrangler deploy
+```
+
+注册接口按邮箱唯一。普通访客可浏览议题；提交议题和留言必须先登录。修改密码需要输入当前密码。
