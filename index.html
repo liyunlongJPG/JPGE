@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="JPGE 社区议题板：提交议题、参与讨论，让每一个问题都有回响。">
+  <meta name="description" content="issue提交区：提交议题、参与讨论，让每一个问题都有回响。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%233157f6'/%3E%3Cstop offset='1' stop-color='%236381ff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath d='M8.2 6.2h12.4a3.6 3.6 0 0 1 3.6 3.6v9a3.6 3.6 0 0 1-3.6 3.6h-4.9L10 25.8V22.4H8.2a3.6 3.6 0 0 1-3.6-3.6v-9a3.6 3.6 0 0 1 3.6-3.6Z' fill='white'/%3E%3Ccircle cx='11.6' cy='14.4' r='1.45' fill='%233157f6' opacity='.55'/%3E%3Ccircle cx='16.4' cy='14.4' r='1.45' fill='%233157f6' opacity='.78'/%3E%3Ccircle cx='21.2' cy='14.4' r='1.45' fill='%233157f6'/%3E%3C/svg%3E">
-  <title>JPGE 社区 · 让每一个问题都有回响</title>
+  <title>issue提交区 · 让每一个问题都有回响</title>
   <script>
     (function () {
       try {
@@ -137,6 +137,7 @@
     .brand-word { display: flex; align-items: baseline; gap: 6px; line-height: 1; }
     .brand-word strong { font-size: 20px; font-weight: 800; letter-spacing: -.035em; }
     .brand-word span { font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .04em; }
+    .brand-word.site-name strong { font-size: 20px; letter-spacing: -.03em; white-space: nowrap; }
     .main-nav { display: flex; align-self: stretch; gap: 2px; margin-left: 12px; }
     .nav-link {
       position: relative; display: inline-flex; align-items: center; gap: 7px; padding: 0 14px;
@@ -198,6 +199,8 @@
     }
     .role-badge svg { width: 11px; height: 11px; }
     .role-badge.member { background: var(--surface-strong); color: var(--muted); }
+    .role-badge.site-admin, .admin-badge.site-admin { background: linear-gradient(135deg, #172554, #3157f6 62%, #6b8cff); color: #fff; box-shadow: 0 3px 9px rgba(49, 87, 246, .22); }
+    .role-badge.site-admin { padding-left: 8px; padding-right: 8px; }
 
     /* ---------- Hero ---------- */
     .hero {
@@ -425,6 +428,31 @@
     /* ---------- Sidebar ---------- */
     .sidebar { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 94px; min-width: 0; }
     .side-card { padding: 22px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
+    .members-card { padding: 20px 14px 16px; overflow: hidden; }
+    .members-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 5px; margin-bottom: 12px; }
+    .members-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .members-title-icon { width: 37px; height: 37px; border-radius: 12px; display: grid; place-items: center; flex-shrink: 0; background: var(--brand-soft); color: var(--brand-ink); }
+    .members-title-icon svg { width: 19px; height: 19px; }
+    .members-title h3 { margin: 0; color: var(--ink); font-size: 15px; font-weight: 750; line-height: 1.4; letter-spacing: -.012em; white-space: nowrap; }
+    .members-count { display: inline-grid; place-items: center; min-width: 28px; height: 24px; padding: 0 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand-ink); font-size: 12px; font-weight: 750; font-variant-numeric: tabular-nums; }
+    .members-sub { margin: 0 5px 11px; color: var(--muted); font-size: 12px; line-height: 1.65; }
+    .members-list { display: flex; flex-direction: column; gap: 2px; }
+    .member-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 7px; border: 0; border-radius: 12px; background: transparent; color: var(--ink); text-align: left; transition: background .16s ease, transform .16s ease; }
+    .member-row:hover { background: var(--brand-soft); transform: translateX(2px); }
+    .member-row .avatar { width: 33px; height: 33px; font-size: 12px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); }
+    .member-info { min-width: 0; flex: 1; }
+    .member-name-line { display: flex; align-items: center; gap: 5px; min-width: 0; }
+    .member-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 13.5px; font-weight: 650; line-height: 1.5; }
+    .member-name-line .role-badge { flex-shrink: 0; gap: 3px; padding: 1px 6px; font-size: 9px; line-height: 1.6; }
+    .member-name-line .role-badge svg { width: 10px; height: 10px; }
+    .member-sub { display: block; margin-top: 1px; color: var(--faint); font-size: 11px; line-height: 1.5; }
+    .members-more { margin-top: 11px; }
+    .members-state { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 92px; padding: 12px 8px; color: var(--muted); font-size: 12.5px; line-height: 1.7; text-align: center; }
+    .members-state .spinner { width: 17px; height: 17px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--brand); animation: spin .8s linear infinite; }
+    .members-state .btn { margin-top: 5px; }
+    .members-state .state-copy { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .members-foot { display: flex; align-items: center; justify-content: center; gap: 5px; margin: 12px 4px 0; padding-top: 11px; border-top: 1px solid var(--line); color: var(--faint); font-size: 11px; line-height: 1.5; }
+    .members-foot svg { width: 12px; height: 12px; }
     .admin-card { position: relative; overflow: hidden; padding: 23px 22px 22px; color: #eef3ff; border-color: transparent; background: linear-gradient(155deg, #101a35 0%, #15264d 100%); box-shadow: 0 18px 42px rgba(16, 26, 53, .22); }
     .admin-card::after { content: ""; position: absolute; right: -54px; top: -68px; width: 170px; height: 170px; border-radius: 50%; background: radial-gradient(circle, rgba(103, 133, 255, .55), transparent 68%); pointer-events: none; }
     .admin-card > * { position: relative; z-index: 1; }
@@ -634,6 +662,7 @@
     .account-summary span { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; margin-top: 1px; }
     .role-card { display: flex; align-items: flex-start; gap: 11px; padding: 13px 14px; border-radius: 14px; background: var(--surface-soft); border: 1px solid var(--line); }
     .role-card.is-admin { background: var(--brand-soft); border-color: rgba(79, 110, 246, .22); }
+    .role-card.is-site-admin { background: linear-gradient(135deg, var(--brand-soft), var(--surface) 72%); border-color: rgba(79, 110, 246, .32); }
     .role-card-icon { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; flex-shrink: 0; background: var(--surface); color: var(--muted); box-shadow: var(--shadow-sm); }
     .role-card.is-admin .role-card-icon { color: var(--brand-ink); }
     .role-card-icon svg { width: 18px; height: 18px; }
@@ -683,6 +712,12 @@
     .profile-error svg { width: 28px; height: 28px; color: var(--faint); }
     .profile-loading .spinner { width: 21px; height: 21px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--brand); animation: spin .8s linear infinite; }
     .profile-self-link { align-self: flex-start; }
+    .profile-role-control { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; padding: 14px 15px; border-radius: 15px; border: 1px solid rgba(79, 110, 246, .24); background: var(--brand-soft); }
+    .profile-role-copy { flex: 1 1 210px; min-width: 0; }
+    .profile-role-copy strong { display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: 13.5px; font-weight: 730; margin-bottom: 2px; }
+    .profile-role-copy strong svg { width: 15px; height: 15px; color: var(--brand-ink); }
+    .profile-role-copy p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
+    .profile-role-control .btn { flex-shrink: 0; }
 
     /* ---------- Account management page ---------- */
     .account-view { padding: 28px 0 10px; }
@@ -819,16 +854,21 @@
     }
     @media (max-width: 640px) {
       .container { width: calc(100% - 26px); }
-      .header-inner { height: 64px; gap: 10px; }
+      .header-inner { height: 64px; gap: 6px; }
       .brand-word strong { font-size: 19px; }
       .brand-word span { font-size: 12px; }
+      .brand { gap: 7px; }
+      .brand-word.site-name strong { font-size: 16px; }
       .brand-mark { width: 35px; height: 35px; border-radius: 11px; }
-      .header-actions { gap: 5px; }
+      .header-actions { gap: 2px; }
+      .header-actions .icon-btn { width: 34px; height: 34px; }
       .header-admin { padding: 0 11px; font-size: 12.5px; gap: 6px; }
-      .header-auth, .header-account { height: 37px; padding: 0 11px; font-size: 12.5px; gap: 6px; }
-      .header-account { padding: 0 8px 0 1px; }
-      .header-account .account-name { max-width: 88px; }
-      .header-account .role-badge { padding: 2px 6px; }
+      .header-auth, .header-account { height: 37px; padding: 0 10px; font-size: 12.5px; gap: 5px; }
+      .header-account { padding: 0 4px 0 1px; gap: 5px; }
+      .header-account .account-name { max-width: 84px; }
+      .header-account.is-admin .account-name { max-width: 44px; }
+      .header-account .role-badge { padding: 2px 4px; font-size: 9.5px; gap: 2px; }
+      .header-account > svg { display: none; }
       .icon-btn { width: 37px; height: 37px; }
       .hero { margin-top: 14px; padding: 28px 22px 24px; border-radius: 25px; gap: 24px; }
       .hero-kicker { font-size: 10.5px; letter-spacing: .11em; }
@@ -913,6 +953,12 @@
     }
     @media (max-width: 380px) {
       .brand-word span { display: none; }
+      .brand { gap: 6px; }
+      .brand-mark { width: 32px; height: 32px; border-radius: 10px; }
+      .brand-word.site-name strong { font-size: 15.5px; }
+      .header-actions .icon-btn { width: 32px; height: 32px; }
+      .header-account.is-admin .account-name { max-width: 28px; }
+      .header-account .role-badge { font-size: 9px; padding: 2px 3px; }
       .header-admin { padding: 0 9px; font-size: 12px; }
       .header-auth { padding: 0 10px; font-size: 12px; }
       .header-account { padding: 0 7px 0 1px; gap: 5px; }
@@ -930,7 +976,7 @@
 <body>
   <header class="site-header">
     <div class="container header-inner">
-      <a class="brand" href="#/" aria-label="JPGE 社区首页">
+      <a class="brand" href="#/" aria-label="issue提交区首页">
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
             <path d="M8.2 6.2h12.4a3.6 3.6 0 0 1 3.6 3.6v9a3.6 3.6 0 0 1-3.6 3.6h-4.9L10 25.8V22.4H8.2a3.6 3.6 0 0 1-3.6-3.6v-9a3.6 3.6 0 0 1 3.6-3.6Z" fill="currentColor"/>
@@ -939,7 +985,7 @@
             <circle cx="21.2" cy="14.4" r="1.45" fill="white"/>
           </svg>
         </span>
-        <span class="brand-word"><strong>JPGE</strong><span>社区</span></span>
+        <span class="brand-word site-name"><strong>issue提交区</strong></span>
       </a>
       <nav class="main-nav" aria-label="议题筛选">
         <a class="nav-link" href="#/" data-nav="all">全部议题</a>
@@ -1002,8 +1048,8 @@
               <nav class="pagination" id="pagination" aria-label="议题分页" hidden></nav>
             </div>
 
-            <aside class="sidebar" aria-label="社区信息">
-              <div id="toolboxCardMount"></div>
+            <aside class="sidebar" aria-label="注册成员">
+              <div id="membersMount"></div>
             </aside>
           </div>
         </section>
@@ -1148,8 +1194,10 @@
     mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
     calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
     cloud: '<path d="M17.5 19H7a5 5 0 1 1 .9-9.9A6 6 0 0 1 19.5 11 4 4 0 0 1 17.5 19Z"/>',
-    server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>'
-    ,reply: '<path d="m9 17-5-5 5-5"/><path d="M4 12h11a5 5 0 0 1 5 5v1"/>'
+    server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+    reply: '<path d="m9 17-5-5 5-5"/><path d="M4 12h11a5 5 0 0 1 5 5v1"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+    userMinus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11h-6"/>'
   };
 
   const $ = (id) => document.getElementById(id);
@@ -1209,7 +1257,7 @@
     wrap.type = 'button';
     wrap.setAttribute('aria-label', '查看 ' + user.displayName + ' 的个人资料');
     wrap.title = '查看 ' + user.displayName + ' 的个人资料';
-    wrap.appendChild(makeAvatar(user.displayName, adminStyle === null ? user.role === 'admin' : adminStyle === true, size));
+    wrap.appendChild(makeAvatar(user.displayName, adminStyle === null ? isModeratorRole(user.role) : adminStyle === true, size));
     wrap.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -1218,10 +1266,15 @@
     return wrap;
   }
 
+  function isModeratorRole(role) {
+    return role === 'site_admin' || role === 'admin';
+  }
+
   function makeRoleBadge(role, className = 'role-badge') {
-    if (role !== 'admin' && role !== 'member') return null;
-    const badge = el('span', className + (role === 'member' ? ' member' : ''));
-    if (role === 'admin') badge.append(makeIcon('shield', 11), document.createTextNode('管理员'));
+    if (!['site_admin', 'admin', 'member'].includes(role)) return null;
+    const badge = el('span', className + (role === 'member' ? ' member' : '') + (role === 'site_admin' ? ' site-admin' : ''));
+    if (role === 'site_admin') badge.append(makeIcon('shield', 11), document.createTextNode('网站管理员'));
+    else if (role === 'admin') badge.append(makeIcon('shield', 11), document.createTextNode('管理员'));
     else badge.textContent = '普通成员';
     return badge;
   }
@@ -1295,8 +1348,11 @@
   let toastTimer = null;
   let searchTimer = null;
   let profileRequestSeq = 0;
+  let membersData = { items: [], total: 0, page: 0, pageSize: 8, totalPages: 0, loading: false, error: '', seq: 0 };
 
-  function isAdmin() { return Boolean(currentUser && currentUser.role === 'admin'); }
+  function isAdmin() { return Boolean(currentUser && isModeratorRole(currentUser.role)); }
+  function isSiteAdmin() { return Boolean(currentUser && currentUser.role === 'site_admin'); }
+  function adminRoleLabel() { return currentUser && currentUser.role === 'site_admin' ? '网站管理员' : '管理员'; }
   function findIssue(id) {
     if (currentIssue && currentIssue.id === id) return currentIssue;
     return issues.find((issue) => issue.id === id) || null;
@@ -1490,7 +1546,7 @@
       detailRequestSeq++;
       currentIssue = null;
       currentIssueId = null;
-      document.title = '账号管理 · JPGE 社区';
+      document.title = '账号管理 · issue提交区';
       const params = accountParams();
       const mode = params.get('mode');
       authMode = mode === 'register' ? 'register' : 'login';
@@ -1498,6 +1554,15 @@
       renderAccountPage();
       syncNav();
       window.scrollTo({ top: 0, behavior: 'auto' });
+      // 进入账号页时重新读取云端角色与统计，任免结果无需重新登录即可生效。
+      if (currentUser) {
+        refreshSession().then((result) => {
+          if (result && result.ok && parseRoute().view === 'account') {
+            renderAuthArea();
+            renderAccountPage();
+          }
+        });
+      }
       return;
     }
     if (route.view === 'toolbox') {
@@ -1505,7 +1570,7 @@
       detailRequestSeq++;
       currentIssue = null;
       currentIssueId = null;
-      document.title = '网站测试面板 · JPGE 社区';
+      document.title = '网站测试面板 · issue提交区';
       ensureToolboxLoaded();
       syncNav();
       window.scrollTo({ top: 0, behavior: 'auto' });
@@ -1519,6 +1584,7 @@
       loadIssueDetail(route.id);
       return;
     }
+    const returningToList = $('listView').hidden;
     showOnly('listView');
     filterState.filter = route.filter;
     filterState.query = route.query;
@@ -1530,11 +1596,12 @@
     currentIssueId = null;
     $('searchInput').value = filterState.query;
     $('sortSelect').value = filterState.sort;
-    document.title = 'JPGE 社区 · 让每一个问题都有回响';
+    document.title = 'issue提交区 · 让每一个问题都有回响';
     renderStats();
     renderList();
     syncNav();
     loadList();
+    if (returningToList) loadMembers(true);
   }
 
   function applyListNavigation() {
@@ -1588,7 +1655,7 @@
       link.title = '账号管理';
       link.appendChild(makeAvatar(currentUser.displayName, isAdmin(), 'sm'));
       link.appendChild(el('span', 'account-name', currentUser.displayName));
-      if (isAdmin()) link.appendChild(makeRoleBadge('admin'));
+      if (isAdmin()) link.appendChild(makeRoleBadge(currentUser.role));
       link.appendChild(makeIcon('chevronDown', 15));
       area.appendChild(link);
     } else {
@@ -1648,7 +1715,7 @@
     const footer = el('div', 'issue-footer');
     const author = el('span', 'author-chip');
     author.append(buildAvatarTrigger(issue.author, 'sm'), el('span', '', issue.author.displayName));
-    if (issue.author.role === 'admin') author.appendChild(makeRoleBadge('admin'));
+    if (isModeratorRole(issue.author.role)) author.appendChild(makeRoleBadge(issue.author.role));
     footer.append(author, el('i', 'meta-dot'), makeTime(issue.createdAt));
     content.appendChild(footer);
     const side = el('span', 'issue-side');
@@ -1856,23 +1923,103 @@
   const TOOLBOX_VARS_LIGHT = '{--bg:#f3f6fb;--panel:#ffffff;--panel-soft:#f8fafc;--text:#111827;--muted:#6b7280;--border:#e2e8f0;--accent:#2563eb;--accent-weak:#e0edff;--ok:#15803d;--ok-weak:#ecfdf3;--fail:#dc2626;--fail-weak:#fef2f2;--shadow:0 8px 30px rgba(15,23,42,.06);--topbar-bg:rgba(255,255,255,.84);}';
   const TOOLBOX_VARS_DARK = '{--bg:#0b1220;--panel:#111827;--panel-soft:#0f172a;--text:#f3f4f6;--muted:#9ca3af;--border:#334155;--accent:#60a5fa;--accent-weak:#1e3a5f;--ok:#4ade80;--ok-weak:#12351f;--fail:#f87171;--fail-weak:#3b1313;--shadow:0 8px 30px rgba(0,0,0,.3);--topbar-bg:rgba(11,18,32,.84);}';
 
-  function buildToolboxCard() {
-    const card = el('section', 'side-card toolbox-card');
-    const top = el('div', 'toolbox-card-top');
-    const icon = el('span', 'toolbox-card-icon');
-    icon.appendChild(makeIcon('flask', 19));
-    top.append(icon, el('h3', '', '网站测试面板'));
-    card.appendChild(top);
-    card.appendChild(el('p', '', '原来的首页功能都保留在这里：检测浏览器能力、体验交互工具、查看当前设备信息。'));
-    const tags = el('div', 'toolbox-tags');
-    ['功能自检', '交互工具', '设备信息'].forEach((label) => tags.appendChild(el('span', 'toolbox-tag', label)));
-    card.appendChild(tags);
-    const open = el('button', 'btn btn-secondary btn-sm btn-block');
-    open.type = 'button';
-    open.append(makeIcon('flask', 16), document.createTextNode('打开测试面板'), makeIcon('arrowRight', 15));
-    open.addEventListener('click', () => { location.hash = '#/toolbox'; });
-    card.appendChild(open);
-    return card;
+  /* ============================================================
+   * 注册成员列表（侧栏）
+   * ============================================================ */
+  async function loadMembers(reset = true) {
+    const nextPage = reset ? 1 : membersData.page + 1;
+    const seq = ++membersData.seq;
+    membersData.loading = true;
+    membersData.error = '';
+    if (reset) { membersData.items = []; membersData.total = 0; membersData.page = 0; }
+    renderMembersCard();
+    const result = await api('/api/members?page=' + nextPage + '&limit=' + membersData.pageSize);
+    if (seq !== membersData.seq) return;
+    membersData.loading = false;
+    if (!result.ok) {
+      membersData.error = result.error || '成员列表加载失败。';
+      renderMembersCard();
+      return;
+    }
+    const incoming = Array.isArray(result.data.members) ? result.data.members : [];
+    if (reset) membersData.items = incoming;
+    else {
+      const seen = new Set(membersData.items.map((item) => item.id));
+      incoming.forEach((item) => { if (!seen.has(item.id)) membersData.items.push(item); });
+    }
+    membersData.total = Number(result.data.total) || 0;
+    membersData.page = Number(result.data.page) || nextPage;
+    membersData.totalPages = Number(result.data.totalPages) || 0;
+    renderMembersCard();
+  }
+
+  function renderMembersCard() {
+    const mount = $('membersMount');
+    if (!mount) return;
+    const card = el('section', 'side-card members-card');
+    card.setAttribute('aria-label', '注册成员列表');
+    const head = el('div', 'members-head');
+    const title = el('div', 'members-title');
+    const titleIcon = el('span', 'members-title-icon');
+    titleIcon.appendChild(makeIcon('users', 19));
+    title.append(titleIcon, el('h3', '', '注册成员'));
+    head.append(title, el('span', 'members-count', membersData.loading && !membersData.total ? '…' : String(membersData.total)));
+    card.appendChild(head);
+    card.appendChild(el('p', 'members-sub', '社区已注册的成员，点击头像或昵称查看公开资料。'));
+    if (membersData.loading && membersData.items.length === 0) {
+      const state = el('div', 'members-state');
+      state.append(el('span', 'spinner'), el('span', '', '正在加载注册成员…'));
+      card.appendChild(state);
+      mount.replaceChildren(card);
+      return;
+    }
+    if (membersData.error && membersData.items.length === 0) {
+      const state = el('div', 'members-state');
+      const copy = el('div', 'state-copy');
+      copy.append(el('span', '', membersData.error));
+      const retry = el('button', 'btn btn-secondary btn-sm', '重新加载');
+      retry.type = 'button';
+      retry.addEventListener('click', () => loadMembers(true));
+      copy.appendChild(retry);
+      state.appendChild(copy);
+      card.appendChild(state);
+      mount.replaceChildren(card);
+      return;
+    }
+    if (membersData.items.length === 0) {
+      card.appendChild(el('div', 'members-state', '还没有注册成员。'));
+      mount.replaceChildren(card);
+      return;
+    }
+    const list = el('div', 'members-list');
+    membersData.items.forEach((member) => {
+      const row = el('button', 'member-row');
+      row.type = 'button';
+      row.title = '查看 ' + member.displayName + ' 的个人资料';
+      row.setAttribute('aria-label', '查看 ' + member.displayName + ' 的个人资料');
+      row.appendChild(makeAvatar(member.displayName, isModeratorRole(member.role), 'md'));
+      const info = el('span', 'member-info');
+      const nameLine = el('span', 'member-name-line');
+      nameLine.appendChild(el('span', 'member-name', member.displayName));
+      if (isModeratorRole(member.role)) nameLine.appendChild(makeRoleBadge(member.role));
+      info.append(nameLine, el('span', 'member-sub', '成员 #' + member.id + ' · ' + formatShort(member.createdAt)));
+      row.appendChild(info);
+      row.addEventListener('click', () => openUserProfile(member.id));
+      list.appendChild(row);
+    });
+    card.appendChild(list);
+    if (membersData.items.length < membersData.total) {
+      const more = el('button', 'btn btn-secondary btn-sm btn-block members-more');
+      more.type = 'button';
+      more.disabled = membersData.loading;
+      more.textContent = membersData.loading ? '正在加载…' : '显示更多成员（还有 ' + (membersData.total - membersData.items.length) + ' 位）';
+      more.addEventListener('click', () => loadMembers(false));
+      card.appendChild(more);
+    }
+    const foot = el('div', 'members-foot');
+    foot.append(makeIcon('shield', 12), document.createTextNode('角色身份由云端账号系统自动识别'));
+    card.appendChild(foot);
+    mount.replaceChildren(card);
   }
 
   function decodeLegacyPage() {
@@ -1981,14 +2128,14 @@
     const issue = context.issue;
     const article = el('article', 'comment' + (comment.isAdmin ? ' is-admin' : '') + (depth > 0 ? ' is-reply' : ''));
     article.id = 'comment-' + comment.id;
-    article.appendChild(buildAvatarTrigger(comment.author, 'md', comment.isAdmin || comment.author.role === 'admin'));
+    article.appendChild(buildAvatarTrigger(comment.author, 'md', comment.isAdmin || isModeratorRole(comment.author.role)));
     const body = el('div', 'comment-body');
     const head = el('header', 'comment-head');
     head.appendChild(el('strong', 'comment-author', comment.author.displayName));
     if (comment.isAdmin) {
-      const badge = el('span', 'admin-badge');
-      badge.append(makeIcon('shield', 11), document.createTextNode('管理员'));
-      head.appendChild(badge);
+      const badgeRole = comment.author.role === 'site_admin' ? 'site_admin' : 'admin';
+      const badge = makeRoleBadge(badgeRole, 'admin-badge');
+      if (badge) head.appendChild(badge);
     }
     if (parent) head.appendChild(el('span', 'reply-target', '回复 @' + parent.author.displayName));
     head.appendChild(makeTime(comment.createdAt));
@@ -2059,7 +2206,7 @@
     });
     const submit = el('button', 'btn btn-primary btn-sm');
     submit.type = 'submit';
-    submit.append(makeIcon('send', 15), document.createTextNode(isAdmin() ? '管理员回复' : '发布回复'));
+    submit.append(makeIcon('send', 15), document.createTextNode(isAdmin() ? adminRoleLabel() + '回复' : '发布回复'));
     buttons.append(cancel, submit);
     foot.append(note, buttons);
     form.append(textarea, error, foot);
@@ -2171,11 +2318,11 @@
 
   function buildIdentity(user, line, note, size = 'md') {
     const identity = el('div', 'composer-identity');
-    identity.appendChild(makeAvatar(user.displayName, user.role === 'admin', size));
+    identity.appendChild(makeAvatar(user.displayName, isModeratorRole(user.role), size));
     const copy = el('div');
     const nameLine = el('div', 'identity-line');
     nameLine.appendChild(el('strong', '', user.displayName));
-    if (user.role === 'admin') nameLine.appendChild(makeRoleBadge('admin'));
+    if (isModeratorRole(user.role)) nameLine.appendChild(makeRoleBadge(user.role));
     copy.appendChild(nameLine);
     copy.appendChild(el('span', '', note || line));
     identity.appendChild(copy);
@@ -2208,18 +2355,19 @@
     const form = el('form', 'composer-card' + (admin ? ' is-admin' : ''));
     form.id = 'commentForm';
     form.noValidate = true;
+    const roleName = adminRoleLabel();
     if (issue.status === 'closed' && admin) {
       const note = el('div', 'composer-lock-note');
-      note.append(makeIcon('lock', 15), document.createTextNode('此议题已关闭，你正以管理员身份留言。'));
+      note.append(makeIcon('lock', 15), document.createTextNode('此议题已关闭，你正以' + roleName + '身份留言。'));
       form.appendChild(note);
     }
-    form.appendChild(buildIdentity(currentUser, '', admin ? '以管理员身份留言 · 留言会带有管理员标识' : '以普通成员身份留言', 'md'));
+    form.appendChild(buildIdentity(currentUser, '', admin ? '以' + roleName + '身份留言 · 留言会带有' + roleName + '标识' : '以普通成员身份留言', 'md'));
     const textarea = el('textarea', 'comment-textarea');
     textarea.id = 'commentBody';
     textarea.rows = 3;
     textarea.maxLength = LIMITS.comment;
     textarea.style.marginTop = '12px';
-    textarea.placeholder = issue.status === 'closed' ? '以管理员身份补充说明…' : '写下你的回复，分享看法或补充信息…';
+    textarea.placeholder = issue.status === 'closed' ? '以' + roleName + '身份补充说明…' : '写下你的回复，分享看法或补充信息…';
     textarea.setAttribute('aria-label', '留言内容');
     form.appendChild(textarea);
     const error = el('div', 'form-error');
@@ -2234,7 +2382,7 @@
     const submit = el('button', 'btn btn-primary');
     submit.type = 'submit';
     submit.id = 'commentSubmitBtn';
-    submit.append(makeIcon('send', 16), document.createTextNode(admin ? '以管理员身份留言' : '发表留言'));
+    submit.append(makeIcon('send', 16), document.createTextNode(admin ? '以' + roleName + '身份留言' : '发表留言'));
     foot.append(count, submit);
     form.appendChild(foot);
     textarea.addEventListener('input', () => {
@@ -2303,7 +2451,7 @@
 
   function renderDetailLoading(id) {
     currentIssueId = id;
-    document.title = '加载中… · JPGE 社区';
+    document.title = '加载中… · issue提交区';
     const card = el('div', 'detail-loading-card');
     card.setAttribute('role', 'status');
     card.append(el('span', 'spinner'), el('strong', '', '正在加载议题详情与回复…'), el('span', '', '回复仅在打开议题时按需从云端读取'));
@@ -2312,7 +2460,7 @@
 
   function renderDetailError(id) {
     currentIssueId = id;
-    document.title = '加载失败 · JPGE 社区';
+    document.title = '加载失败 · issue提交区';
     const card = el('div', 'detail-loading-card');
     card.append(makeIcon('alert', 26), el('strong', '', '议题加载失败'), el('span', '', detailError || '请检查网络后重试。'));
     const retry = el('button', 'btn btn-primary btn-sm');
@@ -2325,7 +2473,7 @@
 
   function renderDetailView(issue) {
     currentIssueId = issue.id;
-    document.title = issue.title + ' · JPGE 社区';
+    document.title = issue.title + ' · issue提交区';
     const mount = $('detailMount');
     const topbar = buildDetailTopbar();
     const layout = el('div', 'detail-layout');
@@ -2342,7 +2490,7 @@
     const byline = el('div', 'detail-byline');
     byline.appendChild(buildAvatarTrigger(issue.author, 'md'));
     byline.appendChild(el('strong', '', issue.author.displayName));
-    if (issue.author.role === 'admin') byline.appendChild(makeRoleBadge('admin'));
+    if (isModeratorRole(issue.author.role)) byline.appendChild(makeRoleBadge(issue.author.role));
     byline.appendChild(el('span', '', '发布于'));
     byline.appendChild(makeTime(issue.createdAt));
     if (issue.updatedAt - issue.createdAt > 1000) {
@@ -2477,7 +2625,7 @@
     const copy = el('div');
     const line = el('div', 'identity-line');
     line.appendChild(el('strong', '', currentUser.displayName));
-    if (isAdmin()) line.appendChild(makeRoleBadge('admin'));
+    if (isAdmin()) line.appendChild(makeRoleBadge(currentUser.role));
     copy.append(line, el('span', 'identity-sub', '发布后将以此账号身份展示'));
     identity.appendChild(copy);
     if (!$('newIssueDialog').open) $('newIssueDialog').showModal();
@@ -2563,6 +2711,29 @@
     mount.replaceChildren(buildPublicProfile(result.data.profile));
   }
 
+  async function setMemberRole(userId, role, button) {
+    setButtonBusy(button, true, role === 'admin' ? '任命中…' : '撤销中…');
+    const result = await api('/api/admin/users/' + userId + '/role', { method: 'POST', body: { role } });
+    if (!result.ok) {
+      setButtonBusy(button, false);
+      showToast(result.error, 'error');
+      if (result.status === 401 || result.status === 403) {
+        await refreshSession();
+        renderAuthArea();
+        if ($('profileDialog').open) $('profileDialog').close();
+        rerenderCurrentView();
+      }
+      return;
+    }
+    showToast(role === 'admin' ? '已任命为管理员（无任命权）' : '已撤销管理员身份，恢复为普通成员', 'success');
+    await refreshSession();
+    renderAuthArea();
+    await loadMembers(true);
+    if (parseRoute().view === 'list') loadList();
+    else if (parseRoute().view === 'detail' && currentIssueId) loadIssueDetail(currentIssueId, { silent: true });
+    await openUserProfile(userId);
+  }
+
   function navigateFromProfile(issueId, commentId) {
     const dialog = $('profileDialog');
     if (dialog.open) dialog.close();
@@ -2589,7 +2760,7 @@
     const cover = el('div', 'public-profile-cover');
     const head = el('div', 'public-profile-head');
     const avatarWrap = el('div', 'public-avatar');
-    avatarWrap.appendChild(makeAvatar(profile.displayName, profile.role === 'admin', 'lg'));
+    avatarWrap.appendChild(makeAvatar(profile.displayName, isModeratorRole(profile.role), 'lg'));
     const identity = el('div', 'public-identity');
     const name = el('h2', '', profile.displayName);
     name.id = 'profileDialogTitle';
@@ -2665,6 +2836,27 @@
     }
     body.appendChild(commentsBlock);
 
+    if (isSiteAdmin() && profile.role !== 'site_admin' && currentUser && currentUser.id !== profile.id) {
+      const promote = profile.role === 'member';
+      const control = el('div', 'profile-role-control');
+      const copy = el('div', 'profile-role-copy');
+      const title = el('strong');
+      title.append(makeIcon('shield', 15), document.createTextNode('成员权限管理'));
+      copy.append(
+        title,
+        el('p', '', promote
+          ? '任命后，该成员可以关闭或重开议题、在已关闭议题下留言，但没有任命或撤销其他管理员的权利。'
+          : '该成员目前是由网站管理员任命的管理员。撤销后恢复为普通成员，不再拥有议题管理权限。')
+      );
+      const action = el('button', 'btn btn-sm ' + (promote ? 'btn-primary' : 'btn-logout'));
+      action.type = 'button';
+      action.id = 'memberRoleActionBtn';
+      action.append(makeIcon(promote ? 'shield' : 'userMinus', 15), document.createTextNode(promote ? '设为管理员' : '撤销管理员'));
+      action.addEventListener('click', () => setMemberRole(profile.id, promote ? 'admin' : 'member', action));
+      control.append(copy, action);
+      body.appendChild(control);
+    }
+
     if (currentUser && currentUser.id === profile.id) {
       const manage = el('button', 'btn btn-secondary btn-sm profile-self-link');
       manage.type = 'button';
@@ -2720,7 +2912,7 @@
     const mount = $('accountMount');
     const shell = el('div', 'account-shell');
     if (!currentUser) {
-      shell.appendChild(buildAccountHeading('ACCOUNT CENTER', '账号管理', '使用邮箱注册或登录 JPGE 社区，账号身份由云端统一管理。'));
+      shell.appendChild(buildAccountHeading('ACCOUNT CENTER', '账号管理', '使用邮箱注册或登录 issue提交区，账号身份由云端统一管理。'));
       shell.appendChild(buildAuthCard());
       mount.replaceChildren(shell);
       return;
@@ -2737,8 +2929,8 @@
     const top = el('div', 'account-auth-top');
     const icon = el('span', 'modal-icon' + (authMode === 'register' ? ' brand' : ''), '');
     icon.replaceChildren(makeIcon(authMode === 'register' ? 'userPlus' : 'user', 22));
-    top.append(icon, el('h2', '', authMode === 'register' ? '创建你的 JPGE 账号' : '欢迎回到 JPGE 社区'));
-    top.appendChild(el('p', '', authMode === 'register' ? '使用邮箱注册。注册成功后会自动登录，并识别你的账号身份。' : '使用注册邮箱和密码登录，系统会自动识别普通成员或管理员身份。'));
+    top.append(icon, el('h2', '', authMode === 'register' ? '创建你的 issue提交区账号' : '欢迎回到 issue提交区'));
+    top.appendChild(el('p', '', authMode === 'register' ? '使用邮箱注册。注册成功后会自动登录，并识别你的账号身份。' : '使用注册邮箱和密码登录，系统会自动识别普通成员、管理员或网站管理员身份。'));
     card.appendChild(top);
     const tabs = el('div', 'auth-tabs');
     tabs.setAttribute('role', 'tablist');
@@ -2815,7 +3007,7 @@
     const error = el('div', 'form-error'); error.id = 'registerError'; error.setAttribute('role', 'alert'); error.hidden = true;
     form.appendChild(error);
     const note = el('p', 'first-account-note');
-    note.append(makeIcon('shield', 16), el('span', '', '账号身份由服务器自动判定：首位注册的账号成为站点管理员，之后注册的账号为普通成员。'));
+    note.append(makeIcon('shield', 16), el('span', '', '账号身份由服务器自动判定：首位注册的账号成为网站管理员，之后注册的账号为普通成员。'));
     form.appendChild(note);
     const emailField = el('div', 'field');
     const emailLabel = el('label', 'field-label'); emailLabel.htmlFor = 'registerEmail'; emailLabel.append(document.createTextNode('邮箱'), el('small', '', '用于登录与账号识别'));
@@ -2872,10 +3064,12 @@
   async function finishAuth(user, isNew) {
     currentUser = user;
     renderAuthArea();
+    loadMembers(true);
     const params = accountParams();
     const next = params.get('next');
     const message = isNew ? '注册成功，已自动登录' : '登录成功';
-    showToast(message + (user.role === 'admin' ? ' · 已识别为管理员' : ''), 'success');
+    const roleNotice = user.role === 'site_admin' ? ' · 已识别为网站管理员' : (user.role === 'admin' ? ' · 已识别为管理员' : '');
+    showToast(message + roleNotice, 'success');
     if (next === 'newIssue') {
       location.hash = '#/';
       setTimeout(() => openNewIssueDialog(), 140);
@@ -2906,7 +3100,7 @@
     avatarWrap.appendChild(makeAvatar(currentUser.displayName, isAdmin(), 'lg'));
     card.appendChild(avatarWrap);
     const name = el('h2', 'profile-name', currentUser.displayName);
-    if (isAdmin()) name.appendChild(makeRoleBadge('admin'));
+    if (isAdmin()) name.appendChild(makeRoleBadge(currentUser.role));
     card.appendChild(name);
     const email = el('p', 'profile-email');
     email.append(makeIcon('mail', 14), el('span', '', currentUser.email));
@@ -2917,12 +3111,21 @@
     const s2 = el('div', 'profile-stat'); s2.append(el('strong', '', String(activity.commentCount)), el('span', '', '发表的留言'));
     stats.append(s1, s2);
     card.appendChild(stats);
-    const roleCard = el('div', 'role-card' + (isAdmin() ? ' is-admin' : ''));
+    const roleCard = el('div', 'role-card' + (isAdmin() ? ' is-admin' : '') + (isSiteAdmin() ? ' is-site-admin' : ''));
     const roleIcon = el('span', 'role-card-icon');
     roleIcon.appendChild(makeIcon(isAdmin() ? 'shield' : 'user', 18));
     const roleCopy = el('div');
-    roleCopy.appendChild(el('strong', '', isAdmin() ? '管理员账号' : '普通成员账号'));
-    roleCopy.appendChild(el('p', '', isAdmin() ? '登录后系统自动识别管理员身份，可关闭或重开议题，也能在已关闭的议题下留言。' : '登录后可以提交议题、在开放议题下留言，并在本页管理账号资料。'));
+    let roleTitle = '普通成员账号';
+    let roleDesc = '登录后可以提交议题、在开放议题下留言，并在本页管理账号资料。';
+    if (isSiteAdmin()) {
+      roleTitle = '网站管理员账号';
+      roleDesc = '你是网站管理员，可以管理议题，还可以任命或撤销其他成员的管理员身份。';
+    } else if (isAdmin()) {
+      roleTitle = '管理员账号';
+      roleDesc = '你由网站管理员任命，可以关闭或重开议题、在已关闭的议题下留言；没有任命或撤销管理员的权利。';
+    }
+    roleCopy.appendChild(el('strong', '', roleTitle));
+    roleCopy.appendChild(el('p', '', roleDesc));
     roleCard.append(roleIcon, roleCopy);
     card.appendChild(roleCard);
     const joined = el('div', 'account-joined');
@@ -2973,6 +3176,7 @@
       }
       currentUser = { ...currentUser, ...result.data.user };
       renderAuthArea();
+      loadMembers(true);
       renderAccountPage();
       showToast('显示昵称已更新', 'success');
     });
@@ -3149,14 +3353,14 @@
   }
 
   async function initApp() {
-    await refreshSession();
+    await Promise.all([refreshSession(), loadMembers(true)]);
     renderAuthArea();
     handleRoute();
   }
 
   hydrateIcons(document);
   applyTheme(effectiveTheme(), false);
-  $('toolboxCardMount').replaceChildren(buildToolboxCard());
+  renderMembersCard();
   bindEvents();
   renderAuthArea();
   initApp();
