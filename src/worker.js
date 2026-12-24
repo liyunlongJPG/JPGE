@@ -226,11 +226,13 @@ async function createSession(env, userId, request) {
   return { token, cookie: sessionCookie(request, token, Math.floor(SESSION_TTL_MS / 1000)) };
 }
 
-async function getUserStats(env, userId) {
+async function getUserStats(env, userId, includeHidden = false) {
+  const hiddenFlag = includeHidden ? 1 : 0;
   const row = await env.DB.prepare(
-    `SELECT (SELECT COUNT(*) FROM issues WHERE author_id = ?) AS issues,
-            (SELECT COUNT(*) FROM comments WHERE author_id = ?) AS comments`
-  ).bind(userId, userId).first();
+    `SELECT (SELECT COUNT(*) FROM issues WHERE author_id = ? AND (hidden_at IS NULL OR ? = 1)) AS issues,
+            (SELECT COUNT(*) FROM comments c JOIN issues i ON i.id = c.issue_id
+             WHERE c.author_id = ? AND (i.hidden_at IS NULL OR ? = 1)) AS comments`
+  ).bind(userId, hiddenFlag, userId, hiddenFlag).first();
   return { issues: Number(row && row.issues) || 0, comments: Number(row && row.comments) || 0 };
 }
 
@@ -305,7 +307,7 @@ async function handleLogin(request, env) {
   const derived = await derivePasswordHash(password, hexToBytes(row.password_salt), Number(row.password_iterations));
   if (!timingSafeEqualHex(derived, row.password_hash)) return fail(401, '邮箱或密码不正确。');
   const session = await createSession(env, row.id, request);
-  const stats = await getUserStats(env, row.id);
+  const stats = await getUserStats(env, row.id, isModerator(publicUser(row)));
   return json({ user: { ...publicUser(row), stats } }, 200, { 'Set-Cookie': session.cookie });
 }
 
@@ -321,7 +323,7 @@ async function handleLogout(request, env) {
 async function handleMe(request, env) {
   const auth = await getAuth(request, env);
   if (!auth) return json({ user: null });
-  const stats = await getUserStats(env, auth.user.id);
+  const stats = await getUserStats(env, auth.user.id, isModerator(auth.user));
   return json({ user: { ...publicUser(auth.user), stats } });
 }
 
@@ -338,7 +340,7 @@ async function handleUpdateProfile(request, env) {
   if (!name.ok) return fail(400, name.error);
   const now = nowMs();
   await env.DB.prepare('UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?').bind(name.value, now, auth.user.id).run();
-  const stats = await getUserStats(env, auth.user.id);
+  const stats = await getUserStats(env, auth.user.id, isModerator(auth.user));
   return json({ user: { ...publicUser(auth.user), displayName: name.value, updatedAt: now, stats } });
 }
 
@@ -391,8 +393,10 @@ function mapIssueRow(row) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     closedAt: row.closed_at || null,
+    hiddenAt: row.hidden_at || null,
     author: { id: row.author_id, displayName: row.author_name, role: row.author_role },
     closedBy: row.closed_by_id ? { id: row.closed_by_id, displayName: row.closed_by_name } : null,
+    hiddenBy: row.hidden_by_id ? { id: row.hidden_by_id, displayName: row.hidden_by_name } : null,
     commentCount: Number(row.comment_count) || 0
   };
 }
@@ -416,17 +420,27 @@ async function handleListIssues(request, env) {
   const rawSort = params.get('sort') || 'newest';
   const sort = rawSort === 'updated' || rawSort === 'comments' ? rawSort : 'newest';
   const query = String(params.get('q') || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  const auth = await getAuth(request, env);
+  const canViewHidden = Boolean(auth && isModerator(auth.user));
+  const requestedVisibility = params.get('visibility') || 'visible';
+  const visibility = ['visible', 'hidden', 'all'].includes(requestedVisibility) ? requestedVisibility : 'visible';
+  if (visibility !== 'visible' && !canViewHidden) return fail(403, '只有管理员可以查看隐藏帖子。');
 
   const statsPromise = env.DB.prepare(
     `SELECT COUNT(*) AS total,
             COALESCE(SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END), 0) AS open,
             COALESCE(SUM(CASE WHEN status = 'closed' THEN 1 ELSE 0 END), 0) AS closed,
-            (SELECT COUNT(*) FROM comments) AS comments
-     FROM issues`
+            (SELECT COUNT(*) FROM comments cc JOIN issues ci ON ci.id = cc.issue_id WHERE ci.hidden_at IS NULL) AS comments
+     FROM issues WHERE hidden_at IS NULL`
   ).first();
+  const hiddenStatsPromise = canViewHidden
+    ? env.DB.prepare('SELECT COUNT(*) AS hidden FROM issues WHERE hidden_at IS NOT NULL').first()
+    : Promise.resolve(null);
 
   const conditions = [];
   const filterBinds = [];
+  if (visibility === 'visible') conditions.push('i.hidden_at IS NULL');
+  else if (visibility === 'hidden') conditions.push('i.hidden_at IS NOT NULL');
   if (status !== 'all') {
     conditions.push('i.status = ?');
     filterBinds.push(status);
@@ -447,7 +461,7 @@ async function handleListIssues(request, env) {
     `SELECT COUNT(*) AS total FROM issues i JOIN users u ON u.id = i.author_id${whereSql}`
   ).bind(...filterBinds).first();
 
-  const [statsRow, countRow] = await Promise.all([statsPromise, countPromise]);
+  const [statsRow, hiddenStatsRow, countRow] = await Promise.all([statsPromise, hiddenStatsPromise, countPromise]);
   const total = Number(countRow && countRow.total) || 0;
   const totalPages = total > 0 ? Math.ceil(total / limit) : 0;
   if (totalPages > 0 && page > totalPages) page = totalPages;
@@ -458,12 +472,14 @@ async function handleListIssues(request, env) {
   else if (sort === 'comments') orderBy = 'comment_count DESC, i.created_at DESC, i.id DESC';
 
   const listResult = await env.DB.prepare(
-    `SELECT i.id, i.title, i.body, i.status, i.created_at, i.updated_at, i.closed_at,
+    `SELECT i.id, i.title, i.body, i.status, i.created_at, i.updated_at, i.closed_at, i.hidden_at,
             u.id AS author_id, u.display_name AS author_name,
             CASE WHEN u.role = 'admin' THEN 'site_admin' WHEN ma.user_id IS NOT NULL THEN 'admin' ELSE 'member' END AS author_role,
+            h.id AS hidden_by_id, h.display_name AS hidden_by_name,
             (SELECT COUNT(*) FROM comments cc WHERE cc.issue_id = i.id) AS comment_count
      FROM issues i JOIN users u ON u.id = i.author_id
-     LEFT JOIN moderator_appointments ma ON ma.user_id = u.id${whereSql}
+     LEFT JOIN moderator_appointments ma ON ma.user_id = u.id
+     LEFT JOIN users h ON h.id = i.hidden_by${whereSql}
      ORDER BY ${orderBy}
      LIMIT ? OFFSET ?`
   ).bind(...filterBinds, limit, offset).all();
@@ -474,6 +490,8 @@ async function handleListIssues(request, env) {
       title: full.title,
       excerpt: makeExcerpt(full.body),
       status: full.status,
+      hiddenAt: full.hiddenAt,
+      hiddenBy: full.hiddenBy,
       createdAt: full.createdAt,
       updatedAt: full.updatedAt,
       author: full.author,
@@ -486,25 +504,29 @@ async function handleListIssues(request, env) {
     closed: Number(statsRow && statsRow.closed) || 0,
     comments: Number(statsRow && statsRow.comments) || 0
   };
+  if (canViewHidden) stats.hidden = Number(hiddenStatsRow && hiddenStatsRow.hidden) || 0;
   return json({
     issues,
     pagination: { page, pageSize: limit, total, totalPages, hasNext: page < totalPages, hasPrev: page > 1 },
     stats,
+    visibility: canViewHidden ? visibility : 'visible',
     serverTime: nowMs()
   });
 }
 
 async function loadIssueById(env, issueId) {
   const row = await env.DB.prepare(
-    `SELECT i.id, i.title, i.body, i.status, i.created_at, i.updated_at, i.closed_at,
+    `SELECT i.id, i.title, i.body, i.status, i.created_at, i.updated_at, i.closed_at, i.hidden_at,
             u.id AS author_id, u.display_name AS author_name,
             CASE WHEN u.role = 'admin' THEN 'site_admin' WHEN ma.user_id IS NOT NULL THEN 'admin' ELSE 'member' END AS author_role,
             c.id AS closed_by_id, c.display_name AS closed_by_name,
+            h.id AS hidden_by_id, h.display_name AS hidden_by_name,
             (SELECT COUNT(*) FROM comments cc WHERE cc.issue_id = i.id) AS comment_count
      FROM issues i
      JOIN users u ON u.id = i.author_id
      LEFT JOIN moderator_appointments ma ON ma.user_id = u.id
      LEFT JOIN users c ON c.id = i.closed_by
+     LEFT JOIN users h ON h.id = i.hidden_by
      WHERE i.id = ?`
   ).bind(issueId).first();
   return row ? mapIssueRow(row) : null;
@@ -514,13 +536,17 @@ async function loadIssueById(env, issueId) {
 async function handleIssueDetail(request, env, issueId) {
   const issue = await loadIssueById(env, issueId);
   if (!issue) return fail(404, '这个议题已经不存在了。');
+  if (issue.hiddenAt) {
+    const auth = await getAuth(request, env);
+    if (!auth || !isModerator(auth.user)) return fail(404, '这个议题已经不存在了。');
+  }
   return json({ issue });
 }
 
 /** GET /api/issues/:id/comments —— 按议题按需加载该议题的全部留言与嵌套回复 */
 async function handleIssueComments(request, env, issueId) {
   const [issueRow, commentsResult] = await env.DB.batch([
-    env.DB.prepare('SELECT id FROM issues WHERE id = ?').bind(issueId),
+    env.DB.prepare('SELECT id, hidden_at FROM issues WHERE id = ?').bind(issueId),
     env.DB.prepare(
       `SELECT c.id, c.issue_id, c.body, c.is_admin, c.created_at, c.parent_comment_id,
               u.id AS author_id, u.display_name AS author_name,
@@ -532,6 +558,10 @@ async function handleIssueComments(request, env, issueId) {
     ).bind(issueId)
   ]);
   if (!issueRow.results || issueRow.results.length === 0) return fail(404, '这个议题已经不存在了。');
+  if (issueRow.results[0].hidden_at) {
+    const auth = await getAuth(request, env);
+    if (!auth || !isModerator(auth.user)) return fail(404, '这个议题已经不存在了。');
+  }
   const comments = (commentsResult.results || []).map((row) => ({
     id: row.id,
     body: row.body,
@@ -562,12 +592,14 @@ async function handleCreateIssue(request, env) {
 async function handleCreateComment(request, env, issueId) {
   const auth = await getAuth(request, env);
   if (!auth) return fail(401, '请先登录后再留言。');
+  const isAdmin = isModerator(auth.user);
   const parsed = await readJson(request);
   if (parsed.error) return parsed.error;
   const body = checkText(parsed.body.body, 'comment');
   if (!body.ok) return fail(400, body.error);
-  const issue = await env.DB.prepare('SELECT id, status FROM issues WHERE id = ?').bind(issueId).first();
+  const issue = await env.DB.prepare('SELECT id, status, hidden_at FROM issues WHERE id = ?').bind(issueId).first();
   if (!issue) return fail(404, '这个议题已经不存在了。');
+  if (issue.hidden_at && !isAdmin) return fail(404, '这个议题已经不存在了。');
   let parentId = null;
   if (parsed.body.parentId !== undefined && parsed.body.parentId !== null && parsed.body.parentId !== '') {
     const candidate = Number(parsed.body.parentId);
@@ -576,18 +608,18 @@ async function handleCreateComment(request, env, issueId) {
     if (!parent || parent.issue_id !== issueId) return fail(400, '要回复的留言不存在或不属于这个议题。');
     parentId = candidate;
   }
-  const isAdmin = isModerator(auth.user);
   if (issue.status === 'closed' && !isAdmin) return fail(403, '该议题已关闭，只有管理员可以继续留言。');
   const now = nowMs();
   // 条件写入：即使议题在请求处理期间被关闭，普通成员的留言也不会落库。
   const result = await env.DB.prepare(
     `INSERT INTO comments (issue_id, author_id, body, is_admin, created_at, parent_comment_id)
      SELECT ?, ?, ?, ?, ?, ?
-     WHERE EXISTS (SELECT 1 FROM issues WHERE id = ? AND (status = 'open' OR ? = 1))`
-  ).bind(issueId, auth.user.id, body.value, isAdmin ? 1 : 0, now, parentId, issueId, isAdmin ? 1 : 0).run();
+     WHERE EXISTS (SELECT 1 FROM issues WHERE id = ? AND (status = 'open' OR ? = 1) AND (hidden_at IS NULL OR ? = 1))`
+  ).bind(issueId, auth.user.id, body.value, isAdmin ? 1 : 0, now, parentId, issueId, isAdmin ? 1 : 0, isAdmin ? 1 : 0).run();
   if (!result.meta.changes) {
-    const fresh = await env.DB.prepare('SELECT status FROM issues WHERE id = ?').bind(issueId).first();
+    const fresh = await env.DB.prepare('SELECT status, hidden_at FROM issues WHERE id = ?').bind(issueId).first();
     if (!fresh) return fail(404, '这个议题已经不存在了。');
+    if (fresh.hidden_at && !isAdmin) return fail(404, '这个议题已经不存在了。');
     return fail(403, '该议题已关闭，只有管理员可以继续留言。');
   }
   await env.DB.prepare('UPDATE issues SET updated_at = ? WHERE id = ?').bind(now, issueId).run();
@@ -599,6 +631,9 @@ async function handleCreateComment(request, env, issueId) {
  * ============================================================ */
 
 async function handlePublicProfile(request, env, userId) {
+  const auth = await getAuth(request, env);
+  const canViewHidden = Boolean(auth && isModerator(auth.user));
+  const hiddenFlag = canViewHidden ? 1 : 0;
   const user = await env.DB.prepare(
     `SELECT u.id, u.display_name, u.role, u.created_at,
             EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed
@@ -607,20 +642,21 @@ async function handlePublicProfile(request, env, userId) {
   if (!user) return fail(404, '没有找到这个用户。');
   const [statsResult, issuesResult, commentsResult] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT (SELECT COUNT(*) FROM issues WHERE author_id = ?) AS issues,
-              (SELECT COUNT(*) FROM comments WHERE author_id = ?) AS comments`
-    ).bind(userId, userId),
+      `SELECT (SELECT COUNT(*) FROM issues WHERE author_id = ? AND (hidden_at IS NULL OR ? = 1)) AS issues,
+              (SELECT COUNT(*) FROM comments c JOIN issues i ON i.id = c.issue_id
+               WHERE c.author_id = ? AND (i.hidden_at IS NULL OR ? = 1)) AS comments`
+    ).bind(userId, hiddenFlag, userId, hiddenFlag),
     env.DB.prepare(
-      `SELECT id, title, status, created_at
-       FROM issues WHERE author_id = ?
+      `SELECT id, title, status, hidden_at, created_at
+       FROM issues WHERE author_id = ? AND (hidden_at IS NULL OR ? = 1)
        ORDER BY created_at DESC, id DESC LIMIT 5`
-    ).bind(userId),
+    ).bind(userId, hiddenFlag),
     env.DB.prepare(
       `SELECT c.id, c.issue_id, c.body, c.is_admin, c.parent_comment_id, c.created_at, i.title AS issue_title
        FROM comments c JOIN issues i ON i.id = c.issue_id
-       WHERE c.author_id = ?
+       WHERE c.author_id = ? AND (i.hidden_at IS NULL OR ? = 1)
        ORDER BY c.created_at DESC, c.id DESC LIMIT 5`
-    ).bind(userId)
+    ).bind(userId, hiddenFlag)
   ]);
   const statsRow = (statsResult.results && statsResult.results[0]) || { issues: 0, comments: 0 };
   return json({
@@ -631,7 +667,7 @@ async function handlePublicProfile(request, env, userId) {
       createdAt: user.created_at,
       stats: { issues: Number(statsRow.issues) || 0, comments: Number(statsRow.comments) || 0 },
       recentIssues: (issuesResult.results || []).map((row) => ({
-        id: row.id, title: row.title, status: row.status, createdAt: row.created_at
+        id: row.id, title: row.title, status: row.status, hiddenAt: row.hidden_at || null, createdAt: row.created_at
       })),
       recentComments: (commentsResult.results || []).map((row) => ({
         id: row.id, issueId: row.issue_id, issueTitle: row.issue_title, body: row.body,
@@ -691,6 +727,42 @@ async function handleIssueStatus(request, env, issueId, nextStatus) {
     ).bind(now, issueId).run();
   }
   return json({ ok: true });
+}
+
+/* ============================================================
+ * 帖子治理：网站管理员和任命的普通管理员均可隐藏或删除帖子。
+ * 隐藏帖子仅管理员列表、详情及回复接口可见；删除会连同回复永久移除。
+ * ============================================================ */
+
+async function handleSetIssueHidden(request, env, issueId, hidden) {
+  const auth = await getAuth(request, env);
+  if (!auth) return fail(401, '请先登录后再继续。');
+  if (!isModerator(auth.user)) return fail(403, '只有管理员可以隐藏或取消隐藏帖子。');
+  const issue = await env.DB.prepare('SELECT id, hidden_at FROM issues WHERE id = ?').bind(issueId).first();
+  if (!issue) return fail(404, '这个帖子已经不存在了。');
+  if (hidden) {
+    if (issue.hidden_at) return json({ ok: true, unchanged: true, hiddenAt: issue.hidden_at });
+    const now = nowMs();
+    await env.DB.prepare('UPDATE issues SET hidden_at = ?, hidden_by = ? WHERE id = ? AND hidden_at IS NULL')
+      .bind(now, auth.user.id, issueId).run();
+    return json({ ok: true, hiddenAt: now });
+  }
+  if (!issue.hidden_at) return json({ ok: true, unchanged: true });
+  await env.DB.prepare('UPDATE issues SET hidden_at = NULL, hidden_by = NULL WHERE id = ?').bind(issueId).run();
+  return json({ ok: true, hiddenAt: null });
+}
+
+async function handleDeleteIssue(request, env, issueId) {
+  const auth = await getAuth(request, env);
+  if (!auth) return fail(401, '请先登录后再继续。');
+  if (!isModerator(auth.user)) return fail(403, '只有管理员可以删除帖子。');
+  const issue = await env.DB.prepare('SELECT id FROM issues WHERE id = ?').bind(issueId).first();
+  if (!issue) return fail(404, '这个帖子已经不存在了。');
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM comments WHERE issue_id = ?').bind(issueId),
+    env.DB.prepare('DELETE FROM issues WHERE id = ?').bind(issueId)
+  ]);
+  return json({ ok: true, deletedId: issueId });
 }
 
 /* ============================================================
@@ -778,7 +850,12 @@ async function route(request, env) {
     if (!Number.isSafeInteger(issueId) || issueId < 1) return fail(404, '这个议题已经不存在了。');
     return handleIssueDetail(request, env, issueId);
   }
-  const match = path.match(/^\/api\/issues\/(\d+)\/(comments|close|reopen)$/);
+  if (issueMatch && method === 'DELETE') {
+    const issueId = Number(issueMatch[1]);
+    if (!Number.isSafeInteger(issueId) || issueId < 1) return fail(404, '这个帖子已经不存在了。');
+    return handleDeleteIssue(request, env, issueId);
+  }
+  const match = path.match(/^\/api\/issues\/(\d+)\/(comments|close|reopen|hide|unhide|delete)$/);
   if (match) {
     const issueId = Number(match[1]);
     if (!Number.isSafeInteger(issueId) || issueId < 1) return fail(404, '这个议题已经不存在了。');
@@ -786,6 +863,9 @@ async function route(request, env) {
     if (match[2] === 'comments' && method === 'POST') return handleCreateComment(request, env, issueId);
     if (match[2] === 'close' && method === 'POST') return handleIssueStatus(request, env, issueId, 'closed');
     if (match[2] === 'reopen' && method === 'POST') return handleIssueStatus(request, env, issueId, 'open');
+    if (match[2] === 'hide' && method === 'POST') return handleSetIssueHidden(request, env, issueId, true);
+    if (match[2] === 'unhide' && method === 'POST') return handleSetIssueHidden(request, env, issueId, false);
+    if (match[2] === 'delete' && method === 'POST') return handleDeleteIssue(request, env, issueId);
   }
   return fail(404, '接口不存在。');
 }
