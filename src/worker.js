@@ -6,7 +6,8 @@
  * - 密码使用 PBKDF2-SHA256（随机盐）存储，绝不保存明文。
  * - 登录后签发随机 256 位会话令牌，仅通过 HttpOnly / SameSite=Lax Cookie 传递；
  *   数据库中只保存令牌的 SHA-256 摘要。
- * - 所有权限判断都在服务端完成；关闭后的议题只有 role = 'admin' 的账号可以留言或重开。
+ * - 所有权限判断都在服务端完成：site_admin（网站管理员）与 admin（由网站管理员任命的普通管理员）
+ *   可以管理议题；只有 site_admin 可以任命或撤销普通管理员。
  * - 所有 SQL 使用预编译参数绑定；所有写入执行服务端长度、格式与归属校验。
  */
 
@@ -147,12 +148,22 @@ function sessionCookie(request, token, maxAgeSeconds) {
   return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure}`;
 }
 
+function resolveRole(storedRole, isAppointed) {
+  if (storedRole === 'admin' || storedRole === 'site_admin') return 'site_admin';
+  return isAppointed ? 'admin' : 'member';
+}
+
+function isModerator(user) {
+  return Boolean(user && (user.role === 'site_admin' || user.role === 'admin'));
+}
+
 function publicUser(row) {
+  const effectiveRole = row.effective_role || resolveRole(row.role, Boolean(row.is_appointed));
   return {
     id: row.id,
     email: row.email,
     displayName: row.display_name,
-    role: row.role,
+    role: effectiveRole,
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
@@ -186,13 +197,18 @@ async function getAuth(request, env) {
   const tokenHash = await sha256Hex(token);
   const now = nowMs();
   const row = await env.DB.prepare(
-    `SELECT u.id, u.email, u.display_name, u.role, u.created_at, u.updated_at, s.token_hash, s.expires_at
+    `SELECT u.id, u.email, u.display_name, u.role, u.created_at, u.updated_at, s.token_hash, s.expires_at,
+            EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`
   ).bind(tokenHash, now).first();
   if (!row) return null;
+  const effectiveRole = resolveRole(row.role, Boolean(row.is_appointed));
   return {
-    user: { id: row.id, email: row.email, display_name: row.display_name, role: row.role, created_at: row.created_at, updated_at: row.updated_at },
+    user: {
+      id: row.id, email: row.email, display_name: row.display_name, role: effectiveRole,
+      effective_role: effectiveRole, created_at: row.created_at, updated_at: row.updated_at
+    },
     tokenHash,
     expiresAt: row.expires_at
   };
@@ -262,8 +278,9 @@ async function handleRegister(request, env) {
   if (!insertResult) return fail(500, '注册失败，请稍后重试。');
   const userId = Number(insertResult.meta.last_row_id);
   const session = await createSession(env, userId, request);
+  const effectiveRole = role === 'admin' ? 'site_admin' : 'member';
   return json({
-    user: { id: userId, email, displayName: name.value, role, createdAt: now, updatedAt: now, stats: { issues: 0, comments: 0 } }
+    user: { id: userId, email, displayName: name.value, role: effectiveRole, createdAt: now, updatedAt: now, stats: { issues: 0, comments: 0 } }
   }, 201, { 'Set-Cookie': session.cookie });
 }
 
@@ -276,7 +293,9 @@ async function handleLogin(request, env) {
     return fail(401, '邮箱或密码不正确。');
   }
   const row = await env.DB.prepare(
-    'SELECT id, email, display_name, role, created_at, updated_at, password_hash, password_salt, password_iterations FROM users WHERE email = ?'
+    `SELECT u.id, u.email, u.display_name, u.role, u.created_at, u.updated_at, u.password_hash, u.password_salt, u.password_iterations,
+            EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed
+     FROM users u WHERE u.email = ?`
   ).bind(email).first();
   if (!row) {
     // 对不存在的邮箱也执行一次等价计算，避免通过响应时间枚举已注册邮箱。
@@ -440,9 +459,11 @@ async function handleListIssues(request, env) {
 
   const listResult = await env.DB.prepare(
     `SELECT i.id, i.title, i.body, i.status, i.created_at, i.updated_at, i.closed_at,
-            u.id AS author_id, u.display_name AS author_name, u.role AS author_role,
+            u.id AS author_id, u.display_name AS author_name,
+            CASE WHEN u.role = 'admin' THEN 'site_admin' WHEN ma.user_id IS NOT NULL THEN 'admin' ELSE 'member' END AS author_role,
             (SELECT COUNT(*) FROM comments cc WHERE cc.issue_id = i.id) AS comment_count
-     FROM issues i JOIN users u ON u.id = i.author_id${whereSql}
+     FROM issues i JOIN users u ON u.id = i.author_id
+     LEFT JOIN moderator_appointments ma ON ma.user_id = u.id${whereSql}
      ORDER BY ${orderBy}
      LIMIT ? OFFSET ?`
   ).bind(...filterBinds, limit, offset).all();
@@ -476,11 +497,13 @@ async function handleListIssues(request, env) {
 async function loadIssueById(env, issueId) {
   const row = await env.DB.prepare(
     `SELECT i.id, i.title, i.body, i.status, i.created_at, i.updated_at, i.closed_at,
-            u.id AS author_id, u.display_name AS author_name, u.role AS author_role,
+            u.id AS author_id, u.display_name AS author_name,
+            CASE WHEN u.role = 'admin' THEN 'site_admin' WHEN ma.user_id IS NOT NULL THEN 'admin' ELSE 'member' END AS author_role,
             c.id AS closed_by_id, c.display_name AS closed_by_name,
             (SELECT COUNT(*) FROM comments cc WHERE cc.issue_id = i.id) AS comment_count
      FROM issues i
      JOIN users u ON u.id = i.author_id
+     LEFT JOIN moderator_appointments ma ON ma.user_id = u.id
      LEFT JOIN users c ON c.id = i.closed_by
      WHERE i.id = ?`
   ).bind(issueId).first();
@@ -500,8 +523,10 @@ async function handleIssueComments(request, env, issueId) {
     env.DB.prepare('SELECT id FROM issues WHERE id = ?').bind(issueId),
     env.DB.prepare(
       `SELECT c.id, c.issue_id, c.body, c.is_admin, c.created_at, c.parent_comment_id,
-              u.id AS author_id, u.display_name AS author_name, u.role AS author_role
+              u.id AS author_id, u.display_name AS author_name,
+              CASE WHEN u.role = 'admin' THEN 'site_admin' WHEN ma.user_id IS NOT NULL THEN 'admin' ELSE 'member' END AS author_role
        FROM comments c JOIN users u ON u.id = c.author_id
+       LEFT JOIN moderator_appointments ma ON ma.user_id = u.id
        WHERE c.issue_id = ?
        ORDER BY c.created_at ASC, c.id ASC`
     ).bind(issueId)
@@ -551,7 +576,7 @@ async function handleCreateComment(request, env, issueId) {
     if (!parent || parent.issue_id !== issueId) return fail(400, '要回复的留言不存在或不属于这个议题。');
     parentId = candidate;
   }
-  const isAdmin = auth.user.role === 'admin';
+  const isAdmin = isModerator(auth.user);
   if (issue.status === 'closed' && !isAdmin) return fail(403, '该议题已关闭，只有管理员可以继续留言。');
   const now = nowMs();
   // 条件写入：即使议题在请求处理期间被关闭，普通成员的留言也不会落库。
@@ -575,7 +600,9 @@ async function handleCreateComment(request, env, issueId) {
 
 async function handlePublicProfile(request, env, userId) {
   const user = await env.DB.prepare(
-    'SELECT id, display_name, role, created_at FROM users WHERE id = ?'
+    `SELECT u.id, u.display_name, u.role, u.created_at,
+            EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed
+     FROM users u WHERE u.id = ?`
   ).bind(userId).first();
   if (!user) return fail(404, '没有找到这个用户。');
   const [statsResult, issuesResult, commentsResult] = await env.DB.batch([
@@ -600,7 +627,7 @@ async function handlePublicProfile(request, env, userId) {
     profile: {
       id: user.id,
       displayName: user.display_name,
-      role: user.role,
+      role: resolveRole(user.role, Boolean(user.is_appointed)),
       createdAt: user.created_at,
       stats: { issues: Number(statsRow.issues) || 0, comments: Number(statsRow.comments) || 0 },
       recentIssues: (issuesResult.results || []).map((row) => ({
@@ -614,10 +641,42 @@ async function handlePublicProfile(request, env, userId) {
   });
 }
 
+/** GET /api/members —— 公开的注册成员目录（只含昵称、角色、加入时间，不含邮箱） */
+async function handleListMembers(request, env) {
+  const url = new URL(request.url);
+  const rawPage = Number.parseInt(url.searchParams.get('page') || '1', 10);
+  let page = Number.isFinite(rawPage) && rawPage > 0 ? Math.min(rawPage, 1000000) : 1;
+  const rawLimit = Number.parseInt(url.searchParams.get('limit') || '8', 10);
+  const limit = Number.isFinite(rawLimit) ? Math.min(50, Math.max(1, rawLimit)) : 8;
+  const totalRow = await env.DB.prepare('SELECT COUNT(*) AS total FROM users').first();
+  const total = Number(totalRow && totalRow.total) || 0;
+  const totalPages = total > 0 ? Math.ceil(total / limit) : 0;
+  if (totalPages > 0 && page > totalPages) page = totalPages;
+  if (total === 0) page = 1;
+  const offset = (page - 1) * limit;
+  const result = await env.DB.prepare(
+    `SELECT u.id, u.display_name, u.role, u.created_at,
+            EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed
+     FROM users u
+     ORDER BY CASE WHEN u.role = 'admin' THEN 0
+                   WHEN EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) THEN 1
+                   ELSE 2 END,
+              u.created_at DESC, u.id DESC
+     LIMIT ? OFFSET ?`
+  ).bind(limit, offset).all();
+  const members = (result.results || []).map((row) => ({
+    id: row.id,
+    displayName: row.display_name,
+    role: resolveRole(row.role, Boolean(row.is_appointed)),
+    createdAt: row.created_at
+  }));
+  return json({ members, total, page, pageSize: limit, totalPages });
+}
+
 async function handleIssueStatus(request, env, issueId, nextStatus) {
   const auth = await getAuth(request, env);
   if (!auth) return fail(401, '请先登录后再继续。');
-  if (auth.user.role !== 'admin') return fail(403, '只有管理员可以更改议题状态。');
+  if (!isModerator(auth.user)) return fail(403, '只有管理员可以更改议题状态。');
   const issue = await env.DB.prepare('SELECT id, status FROM issues WHERE id = ?').bind(issueId).first();
   if (!issue) return fail(404, '这个议题已经不存在了。');
   if (issue.status === nextStatus) return json({ ok: true, unchanged: true });
@@ -632,6 +691,37 @@ async function handleIssueStatus(request, env, issueId, nextStatus) {
     ).bind(now, issueId).run();
   }
   return json({ ok: true });
+}
+
+/* ============================================================
+ * 网站管理员专属：任命 / 撤销普通管理员
+ * 被任命的普通管理员有议题管理权限，但没有任命权。
+ * ============================================================ */
+
+async function handleSetUserRole(request, env, targetId) {
+  const auth = await getAuth(request, env);
+  if (!auth) return fail(401, '请先登录后再继续。');
+  if (auth.user.role !== 'site_admin') return fail(403, '只有网站管理员可以任命或撤销管理员。');
+  const parsed = await readJson(request);
+  if (parsed.error) return parsed.error;
+  const nextRole = parsed.body.role;
+  if (nextRole !== 'admin' && nextRole !== 'member') return fail(400, '只能设置为管理员或普通成员。');
+  const target = await env.DB.prepare(
+    `SELECT u.id, u.display_name, u.role,
+            EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed
+     FROM users u WHERE u.id = ?`
+  ).bind(targetId).first();
+  if (!target) return fail(404, '没有找到这个用户。');
+  const currentRole = resolveRole(target.role, Boolean(target.is_appointed));
+  if (currentRole === 'site_admin') return fail(400, '网站管理员身份不可通过此操作更改。');
+  if (nextRole === 'admin') {
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO moderator_appointments (user_id, appointed_by, appointed_at) VALUES (?, ?, ?)'
+    ).bind(target.id, auth.user.id, nowMs()).run();
+  } else {
+    await env.DB.prepare('DELETE FROM moderator_appointments WHERE user_id = ?').bind(target.id).run();
+  }
+  return json({ ok: true, user: { id: target.id, displayName: target.display_name, role: nextRole } });
 }
 
 /* ============================================================
@@ -669,6 +759,13 @@ async function route(request, env) {
   // 兼容旧路径：/api/forum 现在等同于分页的 GET /api/issues，不再返回全量留言。
   if ((path === '/api/issues' || path === '/api/forum') && method === 'GET') return handleListIssues(request, env);
   if (path === '/api/issues' && method === 'POST') return handleCreateIssue(request, env);
+  if (path === '/api/members' && method === 'GET') return handleListMembers(request, env);
+  const roleMatch = path.match(/^\/api\/admin\/users\/(\d+)\/role$/);
+  if (roleMatch && method === 'POST') {
+    const targetId = Number(roleMatch[1]);
+    if (!Number.isSafeInteger(targetId) || targetId < 1) return fail(404, '没有找到这个用户。');
+    return handleSetUserRole(request, env, targetId);
+  }
   const profileMatch = path.match(/^\/api\/users\/(\d+)\/profile$/);
   if (profileMatch && method === 'GET') {
     const userId = Number(profileMatch[1]);
