@@ -824,6 +824,9 @@
     .auth-switch-hint { margin: 1px 0 0; text-align: center; color: var(--muted); font-size: 12.5px; line-height: 1.7; }
     .auth-switch-hint button { border: 0; background: none; padding: 0 2px; color: var(--brand-ink); font-weight: 650; }
     .auth-switch-hint button:hover { text-decoration: underline; }
+    .auth-switch-hint button:disabled { color: var(--muted); text-decoration: none; cursor: default; }
+    .auth-switch-hint small { display: block; margin-top: 2px; color: var(--faint); font-size: 12px; }
+    #verifyCode { font-weight: 650; letter-spacing: .22em; font-variant-numeric: tabular-nums; }
 
     /* ---------- Dialogs ---------- */
     dialog { max-width: none; max-height: none; padding: 0; border: 0; background: transparent; color: var(--ink); overflow: visible; }
@@ -1447,7 +1450,7 @@
     let data = null;
     try { data = await response.json(); } catch (err) { data = null; }
     if (!response.ok) {
-      return { ok: false, status: response.status, error: (data && data.error) || '请求失败，请稍后重试。' };
+      return { ok: false, status: response.status, error: (data && data.error) || '请求失败，请稍后重试。', data: data || {} };
     }
     return { ok: true, status: response.status, data: data || {} };
   }
@@ -1474,6 +1477,8 @@
   let filterState = { filter: 'all', query: '', sort: 'newest', page: 1 };
   let pendingConfirm = null;
   let authMode = 'login';
+  let verificationState = { email: '', retryAfter: 0 };
+  let verificationTimer = null;
   let toolboxLoaded = false;
   let toolboxObserver = null;
   let toastTimer = null;
@@ -1873,11 +1878,12 @@
     return new URLSearchParams(hash.slice(index + 1));
   }
 
-  function accountUrl(mode, next, issueId) {
+  function accountUrl(mode, next, issueId, email) {
     const params = new URLSearchParams();
     if (mode) params.set('mode', mode);
     if (next) params.set('next', next);
     if (issueId) params.set('issue', String(issueId));
+    if (mode === 'verify' && email) params.set('email', email);
     const query = params.toString();
     return '#/account' + (query ? '?' + query : '');
   }
@@ -1906,7 +1912,15 @@
       document.title = '账号管理 · issue提交区';
       const params = accountParams();
       const mode = params.get('mode');
-      authMode = mode === 'register' ? 'register' : 'login';
+      if (verificationTimer) { clearInterval(verificationTimer); verificationTimer = null; }
+      const verifyEmail = String(params.get('email') || '').trim().toLowerCase();
+      if (mode === 'verify' && verifyEmail) {
+        authMode = 'verify';
+        verificationState = { email: verifyEmail, retryAfter: 0 };
+      } else {
+        authMode = mode === 'register' ? 'register' : 'login';
+        verificationState = { email: '', retryAfter: 0 };
+      }
       renderAuthArea();
       renderAccountPage();
       syncNav();
@@ -3416,7 +3430,7 @@
       mount.replaceChildren(shell);
       return;
     }
-    shell.appendChild(buildAccountHeading('ACCOUNT CENTER', '账号管理', '查看云端账号身份、更新个人资料与密码，管理当前登录状态。'));
+    shell.appendChild(buildAccountHeading('ACCOUNT CENTER', '账号管理', '管理账号资料、头像和密码。'));
     const layout = el('div', 'account-layout');
     layout.append(buildProfileCard(), buildAccountSettings());
     shell.appendChild(layout);
@@ -3426,11 +3440,17 @@
   function buildAuthCard() {
     const card = el('div', 'account-auth-card');
     const top = el('div', 'account-auth-top');
-    const icon = el('span', 'modal-icon' + (authMode === 'register' ? ' brand' : ''), '');
-    icon.replaceChildren(makeIcon(authMode === 'register' ? 'userPlus' : 'user', 22));
-    top.append(icon, el('h2', '', authMode === 'register' ? '创建你的 issue提交区账号' : '欢迎回到 issue提交区'));
-    top.appendChild(el('p', '', authMode === 'register' ? '使用邮箱注册。注册成功后会自动登录。' : '使用注册邮箱和密码登录。'));
+    const isRegister = authMode === 'register';
+    const isVerify = authMode === 'verify';
+    const icon = el('span', 'modal-icon' + (isRegister ? ' brand' : ''), '');
+    icon.replaceChildren(makeIcon(isVerify ? 'mail' : (isRegister ? 'userPlus' : 'user'), 22));
+    top.append(icon, el('h2', '', isVerify ? '验证邮箱' : (isRegister ? '注册账号' : '登录')));
+    top.appendChild(el('p', '', isVerify ? '验证码已发送至 ' + verificationState.email + '。' : (isRegister ? '使用邮箱注册。' : '使用邮箱和密码登录。')));
     card.appendChild(top);
+    if (isVerify) {
+      card.appendChild(buildVerifyForm());
+      return card;
+    }
     const tabs = el('div', 'auth-tabs');
     tabs.setAttribute('role', 'tablist');
     tabs.setAttribute('aria-label', '登录或注册');
@@ -3457,6 +3477,104 @@
     return card;
   }
 
+  function stopVerificationCountdown() {
+    if (verificationTimer) { clearInterval(verificationTimer); verificationTimer = null; }
+  }
+
+  function startVerificationCountdown(seconds) {
+    stopVerificationCountdown();
+    let remaining = Math.max(0, Math.ceil(Number(seconds) || 0));
+    const render = () => {
+      const button = $('resendCodeBtn');
+      const countdown = $('resendCountdown');
+      if (!button || !countdown) { stopVerificationCountdown(); return; }
+      button.disabled = remaining > 0;
+      countdown.textContent = remaining > 0 ? remaining + ' 秒后可重新发送' : '';
+    };
+    render();
+    if (remaining > 0) {
+      verificationTimer = setInterval(() => {
+        remaining = Math.max(0, remaining - 1);
+        render();
+        if (remaining === 0) stopVerificationCountdown();
+      }, 1000);
+    }
+  }
+
+  function returnToLoginFromVerify() {
+    stopVerificationCountdown();
+    verificationState = { email: '', retryAfter: 0 };
+    authMode = 'login';
+    const params = accountParams();
+    const url = accountUrl('login', params.get('next'), params.get('issue'));
+    history.replaceState(null, '', url);
+    renderAccountPage();
+    setTimeout(() => { const node = $('loginEmail'); if (node) node.focus(); }, 30);
+  }
+
+  function buildVerifyForm() {
+    const form = el('form', 'modal-body');
+    form.id = 'verifyForm';
+    form.noValidate = true;
+    const error = el('div', 'form-error'); error.id = 'verifyError'; error.setAttribute('role', 'alert'); error.hidden = true;
+    form.appendChild(error);
+    const field = el('div', 'field');
+    const label = el('label', 'field-label', '验证码'); label.htmlFor = 'verifyCode';
+    const code = el('input', 'field-input');
+    code.id = 'verifyCode'; code.type = 'text'; code.inputMode = 'numeric'; code.pattern = '[0-9]*'; code.maxLength = 6;
+    code.autocomplete = 'one-time-code'; code.placeholder = '6 位验证码'; code.required = true;
+    field.append(label, code);
+    const hint = el('p', 'auth-switch-hint', '验证码 15 分钟内有效。');
+    const btn = el('button', 'btn btn-primary btn-block', '验证'); btn.type = 'submit'; btn.id = 'verifySubmitBtn'; btn.style.height = '44px'; btn.prepend(makeIcon('checkCircle', 17));
+    const footer = el('div', 'modal-footer'); footer.style.marginTop = '0'; footer.appendChild(btn);
+    const resend = el('p', 'auth-switch-hint', '没有收到？');
+    const resendBtn = el('button', '', '重新发送'); resendBtn.type = 'button'; resendBtn.id = 'resendCodeBtn';
+    const countdown = el('small'); countdown.id = 'resendCountdown';
+    resend.append(resendBtn, countdown);
+    const back = el('p', 'auth-switch-hint');
+    const backBtn = el('button', '', '返回登录'); backBtn.type = 'button'; backBtn.id = 'verifyBackBtn';
+    back.appendChild(backBtn);
+    form.append(field, hint, footer, resend, back);
+    code.addEventListener('input', () => {
+      code.value = code.value.replace(/\D/g, '').slice(0, 6);
+      if (!error.hidden) showFormError(error, '');
+    });
+    backBtn.addEventListener('click', returnToLoginFromVerify);
+    resendBtn.addEventListener('click', async () => {
+      const email = verificationState.email;
+      if (!email || resendBtn.disabled) return;
+      showFormError(error, '');
+      resendBtn.disabled = true;
+      resendBtn.textContent = '发送中…';
+      const result = await api('/api/auth/resend-verification', { method: 'POST', body: { email } });
+      resendBtn.textContent = '重新发送';
+      if (result.ok) {
+        showToast('验证码已发送', 'success');
+        startVerificationCountdown(Number(result.data.retryAfter) || 60);
+      } else {
+        showFormError(error, result.error);
+        const wait = Number(result.data && result.data.retryAfter);
+        if (wait > 0) startVerificationCountdown(wait); else resendBtn.disabled = false;
+      }
+    });
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const email = verificationState.email;
+      const value = code.value.trim();
+      if (!email) { returnToLoginFromVerify(); return; }
+      if (!/^\d{6}$/.test(value)) { showFormError(error, '请输入 6 位验证码。'); shakeNode(form); code.focus(); return; }
+      showFormError(error, '');
+      setButtonBusy(btn, true, '验证中…');
+      const result = await api('/api/auth/verify-email', { method: 'POST', body: { email, code: value } });
+      setButtonBusy(btn, false);
+      if (!result.ok) { showFormError(error, result.error); shakeNode(form); code.select(); code.focus(); return; }
+      stopVerificationCountdown();
+      verificationState = { email: '', retryAfter: 0 };
+      await finishAuth(result.data.user, false, '邮箱已验证');
+    });
+    return form;
+  }
+
   function buildLoginForm() {
     const form = el('form', 'modal-body');
     form.id = 'loginForm';
@@ -3476,7 +3594,7 @@
     btn.prepend(makeIcon('arrowRight', 17));
     const footer = el('div', 'modal-footer'); footer.style.marginTop = '0'; footer.appendChild(btn);
     const hint = el('p', 'auth-switch-hint', '还没有账号？');
-    const switchBtn = el('button', '', '用邮箱注册'); switchBtn.type = 'button';
+    const switchBtn = el('button', '', '注册'); switchBtn.type = 'button';
     switchBtn.addEventListener('click', () => { authMode = 'register'; history.replaceState(null, '', location.hash.indexOf('next=') !== -1 ? location.hash : '#/account?mode=register'); renderAccountPage(); setTimeout(() => { const n = $('registerEmail'); if (n) n.focus(); }, 30); });
     hint.appendChild(switchBtn);
     form.append(emailField, pwdField, footer, hint);
@@ -3486,14 +3604,26 @@
       const emailValue = email.value.trim().toLowerCase();
       const pwdValue = pwd.value;
       if (!emailValue || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailValue)) {
-        showFormError(error, '请输入有效的邮箱地址。'); shakeNode(form); email.focus(); return;
+        showFormError(error, '邮箱格式不正确。'); shakeNode(form); email.focus(); return;
       }
       if (!pwdValue) { showFormError(error, '请输入密码。'); shakeNode(form); pwd.focus(); return; }
       showFormError(error, '');
       setButtonBusy(btn, true, '登录中…');
       const result = await api('/api/auth/login', { method: 'POST', body: { email: emailValue, password: pwdValue } });
       setButtonBusy(btn, false);
-      if (!result.ok) { showFormError(error, result.error); shakeNode(form); pwd.select(); pwd.focus(); return; }
+      if (!result.ok) {
+        if (result.data && result.data.code === 'EMAIL_VERIFICATION_REQUIRED') {
+          const address = result.data.email || emailValue;
+          verificationState = { email: address, retryAfter: Number(result.data.retryAfter) || 0 };
+          authMode = 'verify';
+          const params = accountParams();
+          history.replaceState(null, '', accountUrl('verify', params.get('next'), params.get('issue'), address));
+          renderAccountPage();
+          startVerificationCountdown(verificationState.retryAfter);
+          return;
+        }
+        showFormError(error, result.error); shakeNode(form); pwd.select(); pwd.focus(); return;
+      }
       await finishAuth(result.data.user, false);
     });
     return form;
@@ -3506,28 +3636,28 @@
     const error = el('div', 'form-error'); error.id = 'registerError'; error.setAttribute('role', 'alert'); error.hidden = true;
     form.appendChild(error);
     const emailField = el('div', 'field');
-    const emailLabel = el('label', 'field-label'); emailLabel.htmlFor = 'registerEmail'; emailLabel.append(document.createTextNode('邮箱'), el('small', '', '用于登录与账号识别'));
+    const emailLabel = el('label', 'field-label', '邮箱'); emailLabel.htmlFor = 'registerEmail';
     const email = el('input', 'field-input'); email.id = 'registerEmail'; email.type = 'email'; email.maxLength = 254; email.autocomplete = 'email'; email.placeholder = 'name@example.com'; email.required = true;
     emailField.append(emailLabel, email);
     const nameField = el('div', 'field');
-    const nameLabel = el('label', 'field-label'); nameLabel.htmlFor = 'registerNickname'; nameLabel.append(document.createTextNode('显示昵称'), el('small', '', '最多 20 个字符'));
-    const name = el('input', 'field-input'); name.id = 'registerNickname'; name.type = 'text'; name.maxLength = LIMITS.nickname; name.autocomplete = 'nickname'; name.placeholder = '称呼'; name.required = true;
+    const nameLabel = el('label', 'field-label', '昵称'); nameLabel.htmlFor = 'registerNickname';
+    const name = el('input', 'field-input'); name.id = 'registerNickname'; name.type = 'text'; name.maxLength = LIMITS.nickname; name.autocomplete = 'nickname'; name.placeholder = '显示昵称'; name.required = true;
     nameField.append(nameLabel, name);
     const grids = el('div', 'account-form-grid');
     const pwdWrap = el('div', 'field');
     const pwdLabel = el('label', 'field-label', '密码'); pwdLabel.htmlFor = 'registerPassword';
-    const pwd = el('input', 'field-input'); pwd.id = 'registerPassword'; pwd.type = 'password'; pwd.maxLength = LIMITS.passwordMax; pwd.autocomplete = 'new-password'; pwd.placeholder = '至少 8 位字符'; pwd.required = true;
+    const pwd = el('input', 'field-input'); pwd.id = 'registerPassword'; pwd.type = 'password'; pwd.maxLength = LIMITS.passwordMax; pwd.autocomplete = 'new-password'; pwd.placeholder = '至少 8 位'; pwd.required = true;
     pwdWrap.append(pwdLabel, pwd);
     const confirmWrap = el('div', 'field');
     const confirmLabel = el('label', 'field-label', '确认密码'); confirmLabel.htmlFor = 'registerConfirm';
     const confirm = el('input', 'field-input'); confirm.id = 'registerConfirm'; confirm.type = 'password'; confirm.maxLength = LIMITS.passwordMax; confirm.autocomplete = 'new-password'; confirm.placeholder = '再次输入密码'; confirm.required = true;
     confirmWrap.append(confirmLabel, confirm);
     grids.append(pwdWrap, confirmWrap);
-    const hint = el('p', 'form-hint'); hint.append(makeIcon('lock', 14), el('span', '', '密码会保存在云端'));
-    const btn = el('button', 'btn btn-primary btn-block', '注册并登录'); btn.type = 'submit'; btn.id = 'registerSubmitBtn'; btn.style.height = '44px'; btn.prepend(makeIcon('userPlus', 17));
+    const hint = el('p', 'form-hint'); hint.append(makeIcon('lock', 14), el('span', '', '密码至少 8 位。'));
+    const btn = el('button', 'btn btn-primary btn-block', '注册'); btn.type = 'submit'; btn.id = 'registerSubmitBtn'; btn.style.height = '44px'; btn.prepend(makeIcon('userPlus', 17));
     const footer = el('div', 'modal-footer'); footer.style.marginTop = '0'; footer.appendChild(btn);
-    const switchHint = el('p', 'auth-switch-hint', '已经有账号了？');
-    const switchBtn = el('button', '', '直接登录'); switchBtn.type = 'button';
+    const switchHint = el('p', 'auth-switch-hint', '已有账号？');
+    const switchBtn = el('button', '', '登录'); switchBtn.type = 'button';
     switchBtn.addEventListener('click', () => {
       authMode = 'login';
       const params = accountParams();
@@ -3543,21 +3673,30 @@
       const nameValue = name.value.replace(/\s+/g, ' ').trim();
       const pwdValue = pwd.value;
       const confirmValue = confirm.value;
-      if (!emailValue || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailValue)) { showFormError(error, '请输入有效的邮箱地址。'); shakeNode(form); email.focus(); return; }
-      if (!nameValue) { showFormError(error, '请填写显示昵称。'); shakeNode(form); name.focus(); return; }
-      if (pwdValue.length < LIMITS.passwordMin) { showFormError(error, '密码至少需要 ' + LIMITS.passwordMin + ' 位字符。'); shakeNode(form); pwd.focus(); return; }
-      if (pwdValue !== confirmValue) { showFormError(error, '两次输入的密码不一致，请重新确认。'); shakeNode(form); confirm.focus(); return; }
+      if (!emailValue || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailValue)) { showFormError(error, '邮箱格式不正确。'); shakeNode(form); email.focus(); return; }
+      if (!nameValue) { showFormError(error, '请填写昵称。'); shakeNode(form); name.focus(); return; }
+      if (pwdValue.length < LIMITS.passwordMin) { showFormError(error, '密码至少 8 位。'); shakeNode(form); pwd.focus(); return; }
+      if (pwdValue !== confirmValue) { showFormError(error, '两次输入的密码不一致。'); shakeNode(form); confirm.focus(); return; }
       showFormError(error, '');
-      setButtonBusy(btn, true, '正在创建账号…');
+      setButtonBusy(btn, true, '发送验证码…');
       const result = await api('/api/auth/register', { method: 'POST', body: { email: emailValue, nickname: nameValue, password: pwdValue } });
       setButtonBusy(btn, false);
       if (!result.ok) { showFormError(error, result.error); shakeNode(form); return; }
-      await finishAuth(result.data.user, true);
+      verificationState = { email: result.data.email || emailValue, retryAfter: Number(result.data.retryAfter) || 60 };
+      authMode = 'verify';
+      const params = accountParams();
+      history.replaceState(null, '', accountUrl('verify', params.get('next'), params.get('issue'), verificationState.email));
+      renderAccountPage();
+      startVerificationCountdown(verificationState.retryAfter);
+      showToast('验证码已发送', 'success');
     });
     return form;
   }
 
-  async function finishAuth(user, isNew) {
+  async function finishAuth(user, isNew, notice = '') {
+    stopVerificationCountdown();
+    verificationState = { email: '', retryAfter: 0 };
+    authMode = 'login';
     currentUser = user;
     avatarNotice = null;
     avatarBusy = false;
@@ -3565,7 +3704,7 @@
     loadMembers(true);
     const params = accountParams();
     const next = params.get('next');
-    const message = isNew ? '注册成功，已自动登录' : '登录成功';
+    const message = notice || (isNew ? '注册成功' : '登录成功');
     showToast(message, 'success');
     if (next === 'newIssue') {
       location.hash = '#/';
@@ -3792,6 +3931,9 @@
 
   async function sessionExpired(message) {
     currentUser = null;
+    stopVerificationCountdown();
+    verificationState = { email: '', retryAfter: 0 };
+    authMode = 'login';
     renderAuthArea();
     const issue = currentIssue && currentIssue.id === currentIssueId ? currentIssue : null;
     if (parseRoute().view === 'account') renderAccountPage();
@@ -3803,6 +3945,9 @@
   async function performLogout() {
     const result = await api('/api/auth/logout', { method: 'POST' });
     currentUser = null;
+    stopVerificationCountdown();
+    verificationState = { email: '', retryAfter: 0 };
+    authMode = 'login';
     avatarNotice = null;
     avatarBusy = false;
     avatarRequestSeq++;
