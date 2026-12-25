@@ -22,6 +22,12 @@ const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const AVATAR_STORAGE_BUDGET_BYTES = 8 * 1024 * 1024 * 1024; // 8 GiB < 10 GB
 const AVATAR_CLASS_A_BUDGET = 800000;
 const AVATAR_CLASS_B_BUDGET = 8000000;
+const EMAIL_CODE_TTL_MS = 15 * 60 * 1000;
+const EMAIL_RESEND_COOLDOWN_MS = 60 * 1000;
+const EMAIL_CODE_MAX_ATTEMPTS = 5;
+// Resend 免费层：每日 100 封、每月 3000 封；应用侧仅使用 80%。
+const EMAIL_DAILY_BUDGET = 80;
+const EMAIL_MONTHLY_BUDGET = 2400;
 const JSON_HEADERS = {
   'content-type': 'application/json; charset=utf-8',
   'cache-control': 'no-store',
@@ -172,6 +178,7 @@ function publicUser(row) {
     displayName: row.display_name,
     role: effectiveRole,
     avatarVersion: row.avatar_version ? Number(row.avatar_version) : null,
+    emailVerified: Boolean(row.email_verified_at),
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
@@ -205,17 +212,17 @@ async function getAuth(request, env) {
   const tokenHash = await sha256Hex(token);
   const now = nowMs();
   const row = await env.DB.prepare(
-    `SELECT u.id, u.email, u.display_name, u.role, u.created_at, u.updated_at, s.token_hash, s.expires_at,
+    `SELECT u.id, u.email, u.display_name, u.role, u.email_verified_at, u.created_at, u.updated_at, s.token_hash, s.expires_at,
             EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed,
             (SELECT av.updated_at FROM avatar_objects av WHERE av.user_id = u.id) AS avatar_version
      FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = ? AND s.expires_at > ?`
+     WHERE s.token_hash = ? AND s.expires_at > ? AND u.email_verified_at IS NOT NULL`
   ).bind(tokenHash, now).first();
   if (!row) return null;
   const effectiveRole = resolveRole(row.role, Boolean(row.is_appointed));
   return {
     user: {
-      id: row.id, email: row.email, display_name: row.display_name, role: effectiveRole, avatar_version: row.avatar_version || null,
+      id: row.id, email: row.email, display_name: row.display_name, role: effectiveRole, avatar_version: row.avatar_version || null, email_verified_at: row.email_verified_at,
       effective_role: effectiveRole, created_at: row.created_at, updated_at: row.updated_at
     },
     tokenHash,
@@ -248,6 +255,131 @@ async function getUserStats(env, userId, includeHidden = false) {
 /* ============================================================
  * 认证接口
  * ============================================================ */
+
+function emailDay(ts) {
+  return new Date(ts).toISOString().slice(0, 10);
+}
+
+async function reserveEmailSend(env, now) {
+  const period = avatarPeriod(now);
+  const day = emailDay(now);
+  const result = await env.DB.prepare(
+    `UPDATE email_send_usage
+     SET period = ?,
+         day = ?,
+         month_count = CASE WHEN period = ? THEN month_count + 1 ELSE 1 END,
+         day_count = CASE WHEN day = ? THEN day_count + 1 ELSE 1 END
+     WHERE id = 1
+       AND (period <> ? OR month_count < ?)
+       AND (day <> ? OR day_count < ?)`
+  ).bind(period, day, period, day, period, EMAIL_MONTHLY_BUDGET, day, EMAIL_DAILY_BUDGET).run();
+  return Boolean(result.meta.changes);
+}
+
+async function sendResendEmail(env, to, subject, text, html) {
+  const apiKey = env.RESEND_API_KEY;
+  if (!apiKey) return { ok: false, error: '邮件服务未配置。' };
+  const base = String(env.RESEND_API_BASE || 'https://api.resend.com').replace(/\/+$/, '');
+  const from = env.RESEND_FROM || 'issue提交区 <onboarding@resend.dev>';
+  let response;
+  try {
+    response = await fetch(base + '/emails', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from, to: [to], subject, text, html })
+    });
+  } catch (err) {
+    console.error('Resend network error', err);
+    return { ok: false, error: '邮件发送失败，请稍后重试。' };
+  }
+  let data = null;
+  try { data = await response.json(); } catch (err) { data = null; }
+  if (!response.ok) {
+    console.error('Resend send failed', response.status, data && data.message ? data.message : '');
+    return { ok: false, error: '邮件发送失败，请稍后重试。' };
+  }
+  return { ok: true, id: data && data.id ? data.id : null };
+}
+
+async function issueEmailVerification(env, user, now = nowMs()) {
+  if (!env.RESEND_API_KEY) return { ok: false, status: 503, error: '邮件服务暂时不可用，请稍后重试。' };
+  const existing = await env.DB.prepare('SELECT sent_at FROM email_verifications WHERE user_id = ?').bind(user.id).first();
+  if (existing && now >= Number(existing.sent_at) && now - Number(existing.sent_at) < EMAIL_RESEND_COOLDOWN_MS) {
+    return { ok: false, status: 429, retryAfter: Math.ceil((EMAIL_RESEND_COOLDOWN_MS - (now - Number(existing.sent_at))) / 1000), error: '验证码发送过于频繁，请稍后再试。' };
+  }
+  const allowed = await reserveEmailSend(env, now);
+  if (!allowed) {
+    const usage = await env.DB.prepare('SELECT period, month_count FROM email_send_usage WHERE id = 1').first();
+    const monthly = Boolean(usage && usage.period === avatarPeriod(now) && Number(usage.month_count) >= EMAIL_MONTHLY_BUDGET);
+    return { ok: false, status: 503, error: monthly ? '本月邮件发送次数已达上限，请下个月再试。' : '今日邮件发送次数已达上限，请明天再试。' };
+  }
+  const random = new Uint32Array(1);
+  crypto.getRandomValues(random);
+  const code = String(100000 + (random[0] % 900000));
+  const salt = bytesToHex(randomBytes(16));
+  const pepper = env.EMAIL_CODE_PEPPER || 'issue-local-code-pepper';
+  const codeHash = await sha256Hex(pepper + ':' + user.id + ':' + salt + ':' + code);
+  const expiresAt = now + EMAIL_CODE_TTL_MS;
+  await env.DB.prepare(
+    `INSERT INTO email_verifications (user_id, code_hash, salt, expires_at, sent_at, attempts)
+     VALUES (?, ?, ?, ?, ?, 0)
+     ON CONFLICT(user_id) DO UPDATE SET
+       code_hash = excluded.code_hash, salt = excluded.salt, expires_at = excluded.expires_at, sent_at = excluded.sent_at, attempts = 0`
+  ).bind(user.id, codeHash, salt, expiresAt, now).run();
+  const subject = 'issue提交区邮箱验证码';
+  const text = '你的验证码是：' + code + '\n\n15 分钟内有效。请勿转发给他人。\n如果不是你本人操作，请忽略此邮件。';
+  const html = '<p>你的验证码是：</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">' + code + '</p><p>15 分钟内有效。请勿转发给他人。</p><p>如果不是你本人操作，请忽略此邮件。</p>';
+  const sent = await sendResendEmail(env, user.email, subject, text, html);
+  if (!sent.ok) return { ok: false, status: 503, error: '邮件发送失败，请稍后重试。' };
+  return { ok: true, expiresAt, retryAfter: Math.ceil(EMAIL_RESEND_COOLDOWN_MS / 1000) };
+}
+
+async function handleVerifyEmail(request, env) {
+  const parsed = await readJson(request);
+  if (parsed.error) return parsed.error;
+  const email = normalizeEmail(parsed.body.email);
+  const code = String(parsed.body.code == null ? '' : parsed.body.code).trim();
+  if (!isValidEmail(email) || !/^\d{6}$/.test(code)) return fail(400, '验证码不正确或已过期。');
+  const user = await env.DB.prepare(
+    'SELECT id, email, display_name, role, email_verified_at, created_at, updated_at FROM users WHERE email = ?'
+  ).bind(email).first();
+  if (!user) return fail(400, '验证码不正确或已过期。');
+  if (user.email_verified_at) return fail(400, '邮箱已验证，请直接登录。');
+  const record = await env.DB.prepare(
+    'SELECT code_hash, salt, expires_at, sent_at, attempts FROM email_verifications WHERE user_id = ?'
+  ).bind(user.id).first();
+  if (!record) return fail(400, '验证码已过期，请重新获取。');
+  if (Number(record.attempts) >= EMAIL_CODE_MAX_ATTEMPTS) return json({ error: '验证码尝试次数过多，请重新获取。', code: 'EMAIL_CODE_ATTEMPTS' }, 429);
+  const now = nowMs();
+  if (now > Number(record.expires_at)) return fail(400, '验证码已过期，请重新获取。');
+  const pepper = env.EMAIL_CODE_PEPPER || 'issue-local-code-pepper';
+  const candidate = await sha256Hex(pepper + ':' + user.id + ':' + record.salt + ':' + code);
+  if (!timingSafeEqualHex(candidate, record.code_hash)) {
+    await env.DB.prepare('UPDATE email_verifications SET attempts = attempts + 1 WHERE user_id = ?').bind(user.id).run();
+    return fail(400, '验证码不正确或已过期。');
+  }
+  await env.DB.batch([
+    env.DB.prepare('UPDATE users SET email_verified_at = ?, updated_at = ? WHERE id = ?').bind(now, now, user.id),
+    env.DB.prepare('DELETE FROM email_verifications WHERE user_id = ?').bind(user.id)
+  ]);
+  const session = await createSession(env, user.id, request);
+  const row = { ...user, email_verified_at: now, updated_at: now, is_appointed: 0, avatar_version: null };
+  return json({ ok: true, user: { ...publicUser(row), stats: { issues: 0, comments: 0 } } }, 200, { 'Set-Cookie': session.cookie });
+}
+
+async function handleResendVerification(request, env) {
+  const parsed = await readJson(request);
+  if (parsed.error) return parsed.error;
+  const email = normalizeEmail(parsed.body.email);
+  if (!isValidEmail(email)) return fail(400, '请输入有效的邮箱地址。');
+  const user = await env.DB.prepare('SELECT id, email, email_verified_at FROM users WHERE email = ?').bind(email).first();
+  if (!user || user.email_verified_at) {
+    return json({ ok: true, message: '如果该邮箱需要验证，验证码已发送。', retryAfter: 60 });
+  }
+  const issued = await issueEmailVerification(env, user);
+  if (!issued.ok) return json({ error: issued.error, code: 'EMAIL_SEND_FAILED', retryAfter: issued.retryAfter || 0 }, issued.status || 503, issued.retryAfter ? { 'Retry-After': String(issued.retryAfter) } : {});
+  return json({ ok: true, message: '验证码已发送，请查收邮箱。', retryAfter: issued.retryAfter });
+}
 
 async function handleRegister(request, env) {
   const parsed = await readJson(request);
@@ -288,11 +420,12 @@ async function handleRegister(request, env) {
   }
   if (!insertResult) return fail(500, '注册失败，请稍后重试。');
   const userId = Number(insertResult.meta.last_row_id);
-  const session = await createSession(env, userId, request);
-  const effectiveRole = role === 'admin' ? 'site_admin' : 'member';
-  return json({
-    user: { id: userId, email, displayName: name.value, role: effectiveRole, avatarVersion: null, createdAt: now, updatedAt: now, stats: { issues: 0, comments: 0 } }
-  }, 201, { 'Set-Cookie': session.cookie });
+  const verification = await issueEmailVerification(env, { id: userId, email }, now);
+  if (!verification.ok) {
+    await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(userId).run();
+    return json({ error: verification.error || '验证邮件发送失败，请稍后重试。', code: 'EMAIL_SEND_FAILED' }, verification.status || 503);
+  }
+  return json({ ok: true, verificationRequired: true, email, retryAfter: verification.retryAfter }, 201);
 }
 
 async function handleLogin(request, env) {
@@ -304,7 +437,7 @@ async function handleLogin(request, env) {
     return fail(401, '邮箱或密码不正确。');
   }
   const row = await env.DB.prepare(
-    `SELECT u.id, u.email, u.display_name, u.role, u.created_at, u.updated_at, u.password_hash, u.password_salt, u.password_iterations,
+    `SELECT u.id, u.email, u.display_name, u.role, u.email_verified_at, u.created_at, u.updated_at, u.password_hash, u.password_salt, u.password_iterations,
             EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed,
             (SELECT av.updated_at FROM avatar_objects av WHERE av.user_id = u.id) AS avatar_version
      FROM users u WHERE u.email = ?`
@@ -316,6 +449,13 @@ async function handleLogin(request, env) {
   }
   const derived = await derivePasswordHash(password, hexToBytes(row.password_salt), Number(row.password_iterations));
   if (!timingSafeEqualHex(derived, row.password_hash)) return fail(401, '邮箱或密码不正确。');
+  if (!row.email_verified_at) {
+    const issued = await issueEmailVerification(env, row);
+    return json({
+      error: '请先验证邮箱。', code: 'EMAIL_VERIFICATION_REQUIRED', email: row.email,
+      retryAfter: issued.ok ? issued.retryAfter : (issued.retryAfter || 60), sent: Boolean(issued.ok)
+    }, 403);
+  }
   const session = await createSession(env, row.id, request);
   const stats = await getUserStats(env, row.id, isModerator(publicUser(row)));
   return json({ user: { ...publicUser(row), stats } }, 200, { 'Set-Cookie': session.cookie });
@@ -1166,6 +1306,8 @@ async function route(request, env) {
   }
   if (path === '/api/auth/register' && method === 'POST') return handleRegister(request, env);
   if (path === '/api/auth/login' && method === 'POST') return handleLogin(request, env);
+  if (path === '/api/auth/verify-email' && method === 'POST') return handleVerifyEmail(request, env);
+  if (path === '/api/auth/resend-verification' && method === 'POST') return handleResendVerification(request, env);
   if (path === '/api/auth/logout' && method === 'POST') return handleLogout(request, env);
   if (path === '/api/auth/me' && method === 'GET') return handleMe(request, env);
   if (path === '/api/account/profile' && method === 'PATCH') return handleUpdateProfile(request, env);
