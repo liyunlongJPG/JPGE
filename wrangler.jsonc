@@ -18,5 +18,11 @@
       "database_id": "4f485e31-f69a-471d-a364-19784c6f51ca",
       "migrations_dir": "migrations"
     }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "AVATARS",
+      "bucket_name": "jpge-avatars"
+    }
   ]
 }
