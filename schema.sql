@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_salt TEXT NOT NULL,
   password_iterations INTEGER NOT NULL CHECK (password_iterations >= 10000),
   role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member')),
+  email_verified_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -16,6 +17,26 @@ CREATE TABLE IF NOT EXISTS users (
 -- 数据库层保证至多只有一个首次引导管理员，避免并发注册产生多个管理员。
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_single_admin ON users(role) WHERE role = 'admin';
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+
+-- 邮箱验证码：只存加盐哈希，不保存明文验证码；验证成功或过期重发时替换。
+CREATE TABLE IF NOT EXISTS email_verifications (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL,
+  salt TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  sent_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0)
+);
+
+-- Resend 免费额度护栏：每日 100 封 / 每月 3000 封；应用侧仅使用 80%。
+CREATE TABLE IF NOT EXISTS email_send_usage (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  period TEXT NOT NULL DEFAULT '',
+  day TEXT NOT NULL DEFAULT '',
+  month_count INTEGER NOT NULL DEFAULT 0 CHECK (month_count >= 0),
+  day_count INTEGER NOT NULL DEFAULT 0 CHECK (day_count >= 0)
+);
+INSERT OR IGNORE INTO email_send_usage (id, period, day, month_count, day_count) VALUES (1, '', '', 0, 0);
 
 -- 由网站管理员任命的普通管理员。拥有议题管理权限，但没有任命/撤销管理员的权利。
 -- users.role = 'admin' 的唯一初始账号是网站管理员；其他管理员只存在于此表。
