@@ -15,6 +15,8 @@ const PBKDF2_ITERATIONS = 100000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SESSION_COOKIE = 'jpge_session';
 const LIMITS = { email: 254, nickname: 20, passwordMin: 8, passwordMax: 128, title: 100, body: 4000, comment: 1000 };
+const AVATAR_MAX_BYTES = 500 * 1024; // 512,000 bytes
+const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const JSON_HEADERS = {
   'content-type': 'application/json; charset=utf-8',
   'cache-control': 'no-store',
@@ -164,6 +166,7 @@ function publicUser(row) {
     email: row.email,
     displayName: row.display_name,
     role: effectiveRole,
+    avatarVersion: row.avatar_version ? Number(row.avatar_version) : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
@@ -198,7 +201,8 @@ async function getAuth(request, env) {
   const now = nowMs();
   const row = await env.DB.prepare(
     `SELECT u.id, u.email, u.display_name, u.role, u.created_at, u.updated_at, s.token_hash, s.expires_at,
-            EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed
+            EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed,
+            (SELECT av.updated_at FROM user_avatars av WHERE av.user_id = u.id) AS avatar_version
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`
   ).bind(tokenHash, now).first();
@@ -206,7 +210,7 @@ async function getAuth(request, env) {
   const effectiveRole = resolveRole(row.role, Boolean(row.is_appointed));
   return {
     user: {
-      id: row.id, email: row.email, display_name: row.display_name, role: effectiveRole,
+      id: row.id, email: row.email, display_name: row.display_name, role: effectiveRole, avatar_version: row.avatar_version || null,
       effective_role: effectiveRole, created_at: row.created_at, updated_at: row.updated_at
     },
     tokenHash,
@@ -282,7 +286,7 @@ async function handleRegister(request, env) {
   const session = await createSession(env, userId, request);
   const effectiveRole = role === 'admin' ? 'site_admin' : 'member';
   return json({
-    user: { id: userId, email, displayName: name.value, role: effectiveRole, createdAt: now, updatedAt: now, stats: { issues: 0, comments: 0 } }
+    user: { id: userId, email, displayName: name.value, role: effectiveRole, avatarVersion: null, createdAt: now, updatedAt: now, stats: { issues: 0, comments: 0 } }
   }, 201, { 'Set-Cookie': session.cookie });
 }
 
@@ -296,7 +300,8 @@ async function handleLogin(request, env) {
   }
   const row = await env.DB.prepare(
     `SELECT u.id, u.email, u.display_name, u.role, u.created_at, u.updated_at, u.password_hash, u.password_salt, u.password_iterations,
-            EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed
+            EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed,
+            (SELECT av.updated_at FROM user_avatars av WHERE av.user_id = u.id) AS avatar_version
      FROM users u WHERE u.email = ?`
   ).bind(email).first();
   if (!row) {
@@ -342,6 +347,117 @@ async function handleUpdateProfile(request, env) {
   await env.DB.prepare('UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?').bind(name.value, now, auth.user.id).run();
   const stats = await getUserStats(env, auth.user.id, isModerator(auth.user));
   return json({ user: { ...publicUser(auth.user), displayName: name.value, updatedAt: now, stats } });
+}
+
+/* ============================================================
+ * 头像：浏览器负责超限压缩；服务端按原始字节、MIME 与魔数独立校验，
+ * 通过后以 BLOB 保存到独立 user_avatars 表，不污染用户与帖子查询。
+ * ============================================================ */
+
+function sameOrigin(request) {
+  const origin = request.headers.get('Origin');
+  if (!origin) return true;
+  try { return new URL(origin).origin === new URL(request.url).origin; } catch { return false; }
+}
+
+async function readLimitedBody(request, maxBytes) {
+  const declared = Number(request.headers.get('Content-Length') || '');
+  if (Number.isFinite(declared) && declared > maxBytes) return { tooLarge: true };
+  if (!request.body) return { bytes: new Uint8Array(0) };
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch (err) { /* already closed */ }
+        return { tooLarge: true };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch (err) { /* ignore */ }
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return { bytes };
+}
+
+function detectAvatarType(bytes) {
+  if (!bytes || bytes.length < 3) return null;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (bytes.length >= 8 && png.every((value, index) => bytes[index] === value)) return 'image/png';
+  const ascii = (start, end) => String.fromCharCode(...bytes.slice(start, end));
+  if (bytes.length >= 6 && (ascii(0, 6) === 'GIF87a' || ascii(0, 6) === 'GIF89a')) return 'image/gif';
+  if (bytes.length >= 12 && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
+function avatarBytes(value) {
+  if (value instanceof Uint8Array) return value;
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  if (Array.isArray(value)) return Uint8Array.from(value);
+  return null;
+}
+
+async function handleUploadAvatar(request, env) {
+  const auth = await getAuth(request, env);
+  if (!auth) return fail(401, '请先登录后再上传头像。');
+  if (!sameOrigin(request)) return fail(403, '跨站请求被拒绝。');
+  const declared = String(request.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+  if (!AVATAR_TYPES.includes(declared)) return fail(415, '仅支持 JPG、PNG、WebP 或 GIF 图片。');
+  const read = await readLimitedBody(request, AVATAR_MAX_BYTES);
+  if (read.tooLarge) return fail(413, '头像最大为 500KB，请重新选择图片，浏览器会自动压缩超限原图。');
+  const bytes = read.bytes;
+  if (!bytes || bytes.length === 0) return fail(400, '头像文件为空，请重新选择图片。');
+  const detected = detectAvatarType(bytes);
+  if (!detected || detected !== declared) return fail(415, '图片格式无效，仅支持真实的 JPG、PNG、WebP 或 GIF 文件。');
+  const now = Math.max(nowMs(), Number(auth.user.avatar_version || 0) + 1);
+  await env.DB.prepare(
+    `INSERT INTO user_avatars (user_id, mime_type, bytes, size_bytes, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET
+       mime_type = excluded.mime_type, bytes = excluded.bytes, size_bytes = excluded.size_bytes, updated_at = excluded.updated_at`
+  ).bind(auth.user.id, detected, bytes, bytes.length, now).run();
+  return json({ ok: true, avatarVersion: now, avatar: { mimeType: detected, size: bytes.length, updatedAt: now } });
+}
+
+async function handleDeleteAvatar(request, env) {
+  const auth = await getAuth(request, env);
+  if (!auth) return fail(401, '请先登录后再继续。');
+  if (!sameOrigin(request)) return fail(403, '跨站请求被拒绝。');
+  await env.DB.prepare('DELETE FROM user_avatars WHERE user_id = ?').bind(auth.user.id).run();
+  return json({ ok: true, avatarVersion: null });
+}
+
+async function handleGetAvatar(request, env, userId) {
+  const row = await env.DB.prepare(
+    'SELECT mime_type, bytes, size_bytes, updated_at FROM user_avatars WHERE user_id = ?'
+  ).bind(userId).first();
+  if (!row) return fail(404, '没有找到这个头像。');
+  const bytes = avatarBytes(row.bytes);
+  if (!bytes || bytes.length === 0) return fail(404, '没有找到这个头像。');
+  const etag = '"avatar-' + row.updated_at + '-' + bytes.length + '"';
+  const versioned = new URL(request.url).searchParams.get('v') === String(row.updated_at);
+  const headers = {
+    'content-type': row.mime_type,
+    'content-length': String(bytes.length),
+    'etag': etag,
+    'cache-control': versioned ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'x-content-type-options': 'nosniff',
+    'content-security-policy': "default-src 'none'; sandbox",
+    'cross-origin-resource-policy': 'same-origin'
+  };
+  if (request.headers.get('If-None-Match') === etag) return new Response(null, { status: 304, headers });
+  const body = request.method.toUpperCase() === 'HEAD' ? null : bytes;
+  return new Response(body, { status: 200, headers });
 }
 
 async function handleChangePassword(request, env) {
@@ -394,7 +510,7 @@ function mapIssueRow(row) {
     updatedAt: row.updated_at,
     closedAt: row.closed_at || null,
     hiddenAt: row.hidden_at || null,
-    author: { id: row.author_id, displayName: row.author_name, role: row.author_role },
+    author: { id: row.author_id, displayName: row.author_name, role: row.author_role, avatarVersion: row.author_avatar_version ? Number(row.author_avatar_version) : null },
     closedBy: row.closed_by_id ? { id: row.closed_by_id, displayName: row.closed_by_name } : null,
     hiddenBy: row.hidden_by_id ? { id: row.hidden_by_id, displayName: row.hidden_by_name } : null,
     commentCount: Number(row.comment_count) || 0
@@ -474,6 +590,7 @@ async function handleListIssues(request, env) {
   const listResult = await env.DB.prepare(
     `SELECT i.id, i.title, i.body, i.status, i.created_at, i.updated_at, i.closed_at, i.hidden_at,
             u.id AS author_id, u.display_name AS author_name,
+            (SELECT av.updated_at FROM user_avatars av WHERE av.user_id = u.id) AS author_avatar_version,
             CASE WHEN u.role = 'admin' THEN 'site_admin' WHEN ma.user_id IS NOT NULL THEN 'admin' ELSE 'member' END AS author_role,
             h.id AS hidden_by_id, h.display_name AS hidden_by_name,
             (SELECT COUNT(*) FROM comments cc WHERE cc.issue_id = i.id) AS comment_count
@@ -518,6 +635,7 @@ async function loadIssueById(env, issueId) {
   const row = await env.DB.prepare(
     `SELECT i.id, i.title, i.body, i.status, i.created_at, i.updated_at, i.closed_at, i.hidden_at,
             u.id AS author_id, u.display_name AS author_name,
+            (SELECT av.updated_at FROM user_avatars av WHERE av.user_id = u.id) AS author_avatar_version,
             CASE WHEN u.role = 'admin' THEN 'site_admin' WHEN ma.user_id IS NOT NULL THEN 'admin' ELSE 'member' END AS author_role,
             c.id AS closed_by_id, c.display_name AS closed_by_name,
             h.id AS hidden_by_id, h.display_name AS hidden_by_name,
@@ -550,6 +668,7 @@ async function handleIssueComments(request, env, issueId) {
     env.DB.prepare(
       `SELECT c.id, c.issue_id, c.body, c.is_admin, c.created_at, c.parent_comment_id,
               u.id AS author_id, u.display_name AS author_name,
+              (SELECT av.updated_at FROM user_avatars av WHERE av.user_id = u.id) AS author_avatar_version,
               CASE WHEN u.role = 'admin' THEN 'site_admin' WHEN ma.user_id IS NOT NULL THEN 'admin' ELSE 'member' END AS author_role
        FROM comments c JOIN users u ON u.id = c.author_id
        LEFT JOIN moderator_appointments ma ON ma.user_id = u.id
@@ -568,7 +687,7 @@ async function handleIssueComments(request, env, issueId) {
     isAdmin: Boolean(row.is_admin),
     createdAt: row.created_at,
     parentId: row.parent_comment_id || null,
-    author: { id: row.author_id, displayName: row.author_name, role: row.author_role }
+    author: { id: row.author_id, displayName: row.author_name, role: row.author_role, avatarVersion: row.author_avatar_version ? Number(row.author_avatar_version) : null }
   }));
   return json({ issueId, comments, count: comments.length });
 }
@@ -637,6 +756,7 @@ async function handlePublicProfile(request, env, userId) {
   const user = await env.DB.prepare(
     `SELECT u.id, u.display_name, u.role, u.created_at,
             EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed
+            , (SELECT av.updated_at FROM user_avatars av WHERE av.user_id = u.id) AS avatar_version
      FROM users u WHERE u.id = ?`
   ).bind(userId).first();
   if (!user) return fail(404, '没有找到这个用户。');
@@ -664,6 +784,7 @@ async function handlePublicProfile(request, env, userId) {
       id: user.id,
       displayName: user.display_name,
       role: resolveRole(user.role, Boolean(user.is_appointed)),
+      avatarVersion: user.avatar_version ? Number(user.avatar_version) : null,
       createdAt: user.created_at,
       stats: { issues: Number(statsRow.issues) || 0, comments: Number(statsRow.comments) || 0 },
       recentIssues: (issuesResult.results || []).map((row) => ({
@@ -692,7 +813,8 @@ async function handleListMembers(request, env) {
   const offset = (page - 1) * limit;
   const result = await env.DB.prepare(
     `SELECT u.id, u.display_name, u.role, u.created_at,
-            EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed
+            EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed,
+            (SELECT av.updated_at FROM user_avatars av WHERE av.user_id = u.id) AS avatar_version
      FROM users u
      ORDER BY CASE WHEN u.role = 'admin' THEN 0
                    WHEN EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) THEN 1
@@ -704,6 +826,7 @@ async function handleListMembers(request, env) {
     id: row.id,
     displayName: row.display_name,
     role: resolveRole(row.role, Boolean(row.is_appointed)),
+    avatarVersion: row.avatar_version ? Number(row.avatar_version) : null,
     createdAt: row.created_at
   }));
   return json({ members, total, page, pageSize: limit, totalPages });
@@ -828,6 +951,8 @@ async function route(request, env) {
   if (path === '/api/auth/me' && method === 'GET') return handleMe(request, env);
   if (path === '/api/account/profile' && method === 'PATCH') return handleUpdateProfile(request, env);
   if (path === '/api/account/password' && method === 'POST') return handleChangePassword(request, env);
+  if (path === '/api/account/avatar' && method === 'POST') return handleUploadAvatar(request, env);
+  if (path === '/api/account/avatar' && method === 'DELETE') return handleDeleteAvatar(request, env);
   // 兼容旧路径：/api/forum 现在等同于分页的 GET /api/issues，不再返回全量留言。
   if ((path === '/api/issues' || path === '/api/forum') && method === 'GET') return handleListIssues(request, env);
   if (path === '/api/issues' && method === 'POST') return handleCreateIssue(request, env);
@@ -837,6 +962,12 @@ async function route(request, env) {
     const targetId = Number(roleMatch[1]);
     if (!Number.isSafeInteger(targetId) || targetId < 1) return fail(404, '没有找到这个用户。');
     return handleSetUserRole(request, env, targetId);
+  }
+  const avatarMatch = path.match(/^\/api\/users\/(\d+)\/avatar$/);
+  if (avatarMatch && (method === 'GET' || method === 'HEAD')) {
+    const userId = Number(avatarMatch[1]);
+    if (!Number.isSafeInteger(userId) || userId < 1) return fail(404, '没有找到这个头像。');
+    return handleGetAvatar(request, env, userId);
   }
   const profileMatch = path.match(/^\/api\/users\/(\d+)\/profile$/);
   if (profileMatch && method === 'GET') {
