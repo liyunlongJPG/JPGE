@@ -18,7 +18,7 @@ Cloudflare Worker（src/worker.js）
 Cloudflare D1 数据库（jpge-forum）
 ```
 
-- `index.html`：论坛前端（服务端分页列表、按议题异步加载回复、侧栏注册成员列表）、独立账号管理页（`#/account`）及保留的「网站测试」功能。
+- `index.html`：论坛前端（服务端分页列表、按议题异步加载回复、侧栏注册成员列表、全站自定义头像）、独立账号管理页（`#/account`，含头像上传/移除与浏览器端自动压缩）及保留的「网站测试」功能。
 - 「网站测试」保留功能自检、交互测试和设备信息，从顶部导航或移动端烧瓶图标进入；旧版本地「最简论坛」已移除，侧栏不再显示测试入口卡片。
 - `src/worker.js`：REST API、注册登录、会话管理、账号资料、议题/留言业务与权限校验。
 - `schema.sql`：D1 表结构和索引。
@@ -38,6 +38,8 @@ Cloudflare D1 数据库（jpge-forum）
 - 普通成员和访客不能留言/回复已关闭的议题。上述权限均由 Worker 服务端强制校验。
 - 侧栏「注册成员」卡片显示注册总人数和成员列表，支持超过 8 人时分页加载更多，展示昵称、公开角色和加入日期，不含邮箱；点击成员即可查看公开资料，网站管理员可在此执行任免。
 - 账号管理页（`#/account`）支持查看身份与活动统计、修改显示昵称、修改密码、退出登录。
+- **个人头像**：账号页支持上传 JPG、PNG、WebP、GIF；处理后的头像最大 **500 KiB（512,000 字节）**。原图不超过上限时保留原始字节直接上传；超过上限时在浏览器用 Canvas 自动调整质量和尺寸（起始最长边 1024px、优先 WebP）压缩到上限内再上传，并显示原图大小、压缩后大小、尺寸与格式。GIF 超限时按首帧转为静态头像；原图上限 20MB、像素上限 4000 万。移除头像后全站恢复为昵称首字头像。
+- 头像以原始二进制保存在独立的 `user_avatars` 表（D1 BLOB，每行只存一张头像，不随用户/帖子列表查询读取大字段）。公开读取接口为 `GET /api/users/:id/avatar?v=<版本>`；版本号变化会立即更新 URL，带正确版本的响应可长期缓存并支持 ETag / 304。Worker 只接受白名单图片 MIME，并通过文件魔数独立验证；SVG、HTML、伪装格式、超限文件与跨站上传均被拒绝。
 - 每条留言/回复旁有「回复」按钮，可针对指定留言进行回复，多级回复嵌套展示并显示被回复人；回复同样保存在 D1 的 `comments` 表（`parent_comment_id` 自关联）。
 - 点击议题列表、议题详情或留言旁的任意账号头像，可查看该成员的公开资料：昵称、角色、加入时间、发布议题数、留言与回复数、最近议题和最近参与讨论。公开资料接口不返回邮箱、密码或会话信息；自己的头像资料弹窗还提供进入账号管理的入口。
 
@@ -61,6 +63,9 @@ Cloudflare D1 数据库（jpge-forum）
 | GET | `/api/auth/me` | 当前登录账号及角色 |
 | PATCH | `/api/account/profile` | 修改显示昵称 |
 | POST | `/api/account/password` | 验证当前密码后更新密码 |
+| POST | `/api/account/avatar` | 登录后上传头像，请求体为图片原始二进制，`Content-Type` 为 `image/jpeg`、`image/png`、`image/webp` 或 `image/gif`；最大 512,000 字节，校验魔数并写入 `user_avatars` |
+| DELETE | `/api/account/avatar` | 登录后移除自己的头像，恢复默认首字头像 |
+| GET / HEAD | `/api/users/:id/avatar` | 公开读取头像二进制；支持 `?v=<avatarVersion>` 长期缓存、ETag / If-None-Match / 304；不存在返回 404 |
 | GET | `/api/issues` | 服务端分页议题列表。支持 `page`（默认 1）、`limit`（默认 8，最大 50）、`status=all\|open\|closed`、`sort=newest\|updated\|comments`、`q` 搜索；管理员另支持 `visibility=hidden\|all`（默认 `visible`）。只返回当前页摘要、`commentCount`、分页元数据和公开统计；管理员响应额外包含隐藏数量与 `hiddenAt/hiddenBy`，不返回回复内容 |
 | GET | `/api/issues/:id` | 按 ID 加载单个议题详情（正文、作者、状态、关闭者、隐藏信息），不附带回复；隐藏帖仅管理员可读，其他访客得到 `404` |
 | GET | `/api/issues/:id/comments` | 按议题按需加载该议题的留言与多级回复；隐藏帖的回复仅管理员可读 |
@@ -78,6 +83,8 @@ Cloudflare D1 数据库（jpge-forum）
 `GET /api/forum` 保留为 `/api/issues` 的兼容别名，同样只返回分页列表，不再返回全量议题与回复。
 
 前端列表页每页 8 条；筛选、搜索、排序均在服务端执行并写入 URL 状态，刷新或从详情返回时会恢复页码与条件。列表阶段只调用 `/api/issues`；打开某个议题时才并行请求 `/api/issues/:id` 与 `/api/issues/:id/comments`。管理员登录后新增「已隐藏」筛选，隐藏帖子使用专门的徽标和管理员可见提示。
+
+`/api/auth/me`、登录/注册响应、公开资料、注册成员目录、议题列表/详情/评论作者对象均包含 `avatarVersion`（未设置为 `null`）。前端头像组件在有头像时加载版本化的头像 URL，加载失败则回退为昵称首字头像。
 
 ## 本地开发与部署
 
