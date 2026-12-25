@@ -17,6 +17,11 @@ const SESSION_COOKIE = 'jpge_session';
 const LIMITS = { email: 254, nickname: 20, passwordMin: 8, passwordMax: 128, title: 100, body: 4000, comment: 1000 };
 const AVATAR_MAX_BYTES = 500 * 1024; // 512,000 bytes
 const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+// R2 免费层：10 GB-month 存储、每月 100 万次 Class A、1000 万次 Class B。
+// 应用侧只使用 80%，为并发、迁移、重试及控制台操作留出余量。
+const AVATAR_STORAGE_BUDGET_BYTES = 8 * 1024 * 1024 * 1024; // 8 GiB < 10 GB
+const AVATAR_CLASS_A_BUDGET = 800000;
+const AVATAR_CLASS_B_BUDGET = 8000000;
 const JSON_HEADERS = {
   'content-type': 'application/json; charset=utf-8',
   'cache-control': 'no-store',
@@ -202,7 +207,7 @@ async function getAuth(request, env) {
   const row = await env.DB.prepare(
     `SELECT u.id, u.email, u.display_name, u.role, u.created_at, u.updated_at, s.token_hash, s.expires_at,
             EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed,
-            (SELECT av.updated_at FROM user_avatars av WHERE av.user_id = u.id) AS avatar_version
+            (SELECT av.updated_at FROM avatar_objects av WHERE av.user_id = u.id) AS avatar_version
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`
   ).bind(tokenHash, now).first();
@@ -301,7 +306,7 @@ async function handleLogin(request, env) {
   const row = await env.DB.prepare(
     `SELECT u.id, u.email, u.display_name, u.role, u.created_at, u.updated_at, u.password_hash, u.password_salt, u.password_iterations,
             EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed,
-            (SELECT av.updated_at FROM user_avatars av WHERE av.user_id = u.id) AS avatar_version
+            (SELECT av.updated_at FROM avatar_objects av WHERE av.user_id = u.id) AS avatar_version
      FROM users u WHERE u.email = ?`
   ).bind(email).first();
   if (!row) {
@@ -407,7 +412,7 @@ function avatarBytes(value) {
   return null;
 }
 
-async function handleUploadAvatar(request, env) {
+async function handleUploadAvatarLegacyD1(request, env) {
   const auth = await getAuth(request, env);
   if (!auth) return fail(401, '请先登录后再上传头像。');
   if (!sameOrigin(request)) return fail(403, '跨站请求被拒绝。');
@@ -429,7 +434,7 @@ async function handleUploadAvatar(request, env) {
   return json({ ok: true, avatarVersion: now, avatar: { mimeType: detected, size: bytes.length, updatedAt: now } });
 }
 
-async function handleDeleteAvatar(request, env) {
+async function handleDeleteAvatarLegacyD1(request, env) {
   const auth = await getAuth(request, env);
   if (!auth) return fail(401, '请先登录后再继续。');
   if (!sameOrigin(request)) return fail(403, '跨站请求被拒绝。');
@@ -437,7 +442,7 @@ async function handleDeleteAvatar(request, env) {
   return json({ ok: true, avatarVersion: null });
 }
 
-async function handleGetAvatar(request, env, userId) {
+async function handleGetAvatarLegacyD1(request, env, userId) {
   const row = await env.DB.prepare(
     'SELECT mime_type, bytes, size_bytes, updated_at FROM user_avatars WHERE user_id = ?'
   ).bind(userId).first();
@@ -458,6 +463,220 @@ async function handleGetAvatar(request, env, userId) {
   if (request.headers.get('If-None-Match') === etag) return new Response(null, { status: 304, headers });
   const body = request.method.toUpperCase() === 'HEAD' ? null : bytes;
   return new Response(body, { status: 200, headers });
+}
+
+/* ============================================================
+ * R2 头像存储与免费额度护栏
+ * D1 仅保存对象键、MIME、大小、版本与月度用量；图片字节存 R2 Standard。
+ * 达到月度预算后拒绝新增上传或新的 R2 读取，缓存命中的读取不占 R2 Class B。
+ * ============================================================ */
+
+function avatarPeriod(ts) {
+  return new Date(ts).toISOString().slice(0, 7);
+}
+
+function avatarObjectKey(userId, version, mime) {
+  const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' }[mime] || 'bin';
+  return 'avatars/' + userId + '/' + version + '.' + ext;
+}
+
+function avatarCache() {
+  try { return typeof caches !== 'undefined' && caches.default ? caches.default : null; } catch (err) { return null; }
+}
+
+function avatarCacheKey(request, userId) {
+  return new Request(new URL('/__avatar_cache/' + userId, new URL(request.url).origin).toString(), { method: 'GET' });
+}
+
+async function purgeAvatarCache(request, userId) {
+  const cache = avatarCache();
+  if (!cache) return;
+  try { await cache.delete(avatarCacheKey(request, userId)); } catch (err) { console.error('Avatar cache purge failed', err); }
+}
+
+async function reserveAvatarUpload(env, userId, newSize, now) {
+  const old = await env.DB.prepare('SELECT object_key, size_bytes, updated_at FROM avatar_objects WHERE user_id = ?').bind(userId).first();
+  const oldSize = old ? Number(old.size_bytes) : 0;
+  const delta = newSize - oldSize;
+  const period = avatarPeriod(now);
+  const result = await env.DB.prepare(
+    `UPDATE avatar_r2_usage
+     SET storage_bytes = storage_bytes + ?,
+         period = ?,
+         class_a = CASE WHEN period = ? THEN class_a + 1 ELSE 1 END,
+         class_b = CASE WHEN period = ? THEN class_b ELSE 0 END
+     WHERE id = 1
+       AND storage_bytes + ? >= 0 AND storage_bytes + ? <= ?
+       AND (period <> ? OR class_a < ?)`
+  ).bind(
+    delta, period, period, period,
+    delta, delta, AVATAR_STORAGE_BUDGET_BYTES,
+    period, AVATAR_CLASS_A_BUDGET
+  ).run();
+  if (result.meta.changes) return { ok: true, old, delta, period };
+  const usage = await env.DB.prepare('SELECT period, class_a FROM avatar_r2_usage WHERE id = 1').first();
+  if (usage && usage.period === period && Number(usage.class_a) >= AVATAR_CLASS_A_BUDGET) {
+    return { ok: false, response: json({ error: '本月头像上传次数已达免费额度安全上限，请下个月再试。', code: 'AVATAR_CLASS_A_BUDGET' }, 429) };
+  }
+  return { ok: false, response: json({ error: '头像存储空间已达到免费额度安全上限，请更换更小的图片或稍后再试。', code: 'AVATAR_STORAGE_BUDGET' }, 507) };
+}
+
+async function releaseAvatarStorageReservation(env, delta) {
+  try {
+    await env.DB.prepare('UPDATE avatar_r2_usage SET storage_bytes = MAX(0, storage_bytes - ?) WHERE id = 1').bind(delta).run();
+  } catch (err) {
+    console.error('Avatar storage reservation rollback failed', err);
+  }
+}
+
+async function reserveAvatarRead(env) {
+  const period = avatarPeriod(nowMs());
+  const result = await env.DB.prepare(
+    `UPDATE avatar_r2_usage
+     SET period = ?,
+         class_a = CASE WHEN period = ? THEN class_a ELSE 0 END,
+         class_b = CASE WHEN period = ? THEN class_b + 1 ELSE 1 END
+     WHERE id = 1 AND (period <> ? OR class_b < ?)`
+  ).bind(period, period, period, period, AVATAR_CLASS_B_BUDGET).run();
+  return Boolean(result.meta.changes);
+}
+
+async function purgeOldAvatarObject(env, objectKey) {
+  if (!objectKey) return;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try { await env.AVATARS.delete(objectKey); return; } catch (err) { console.error('Old avatar object delete failed', attempt, err); }
+  }
+}
+
+async function handleUploadAvatar(request, env) {
+  if (!env.AVATARS) return handleUploadAvatarLegacyD1(request, env);
+  const auth = await getAuth(request, env);
+  if (!auth) return fail(401, '请先登录后再上传头像。');
+  if (!sameOrigin(request)) return fail(403, '跨站请求被拒绝。');
+  const declared = String(request.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+  if (!AVATAR_TYPES.includes(declared)) return fail(415, '仅支持 JPG、PNG、WebP 或 GIF 图片。');
+  const read = await readLimitedBody(request, AVATAR_MAX_BYTES);
+  if (read.tooLarge) return fail(413, '头像最大为 500KB，请重新选择图片，浏览器会自动压缩超限原图。');
+  const bytes = read.bytes;
+  if (!bytes || bytes.length === 0) return fail(400, '头像文件为空，请重新选择图片。');
+  const detected = detectAvatarType(bytes);
+  if (!detected || detected !== declared) return fail(415, '图片格式无效，仅支持真实的 JPG、PNG、WebP 或 GIF 文件。');
+  const now = Math.max(nowMs(), Number(auth.user.avatar_version || 0) + 1);
+  const reservation = await reserveAvatarUpload(env, auth.user.id, bytes.length, now);
+  if (!reservation.ok) return reservation.response;
+  const key = avatarObjectKey(auth.user.id, now, detected);
+  let stored = null;
+  try {
+    stored = await env.AVATARS.put(key, bytes, {
+      httpMetadata: { contentType: detected, cacheControl: 'public, max-age=31536000, immutable' },
+      customMetadata: { userId: String(auth.user.id), version: String(now) }
+    });
+  } catch (err) {
+    console.error('R2 avatar put failed', err);
+    await releaseAvatarStorageReservation(env, reservation.delta);
+    return fail(503, '头像存储暂时不可用，请稍后重试。');
+  }
+  if (!stored) {
+    await releaseAvatarStorageReservation(env, reservation.delta);
+    return fail(503, '头像存储暂时不可用，请稍后重试。');
+  }
+  try {
+    await purgeAvatarCache(request, auth.user.id);
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO avatar_objects (user_id, object_key, mime_type, size_bytes, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           object_key = excluded.object_key, mime_type = excluded.mime_type, size_bytes = excluded.size_bytes, updated_at = excluded.updated_at`
+      ).bind(auth.user.id, key, detected, bytes.length, now),
+      env.DB.prepare('DELETE FROM user_avatars WHERE user_id = ?').bind(auth.user.id)
+    ]);
+  } catch (err) {
+    console.error('Avatar metadata commit failed', err);
+    try { await env.AVATARS.delete(key); } catch (deleteErr) { console.error('New avatar rollback delete failed', deleteErr); }
+    await releaseAvatarStorageReservation(env, reservation.delta);
+    return fail(503, '头像保存失败，请稍后重试。');
+  }
+  if (reservation.old && reservation.old.object_key && reservation.old.object_key !== key) await purgeOldAvatarObject(env, reservation.old.object_key);
+  return json({ ok: true, storage: 'r2', avatarVersion: now, avatar: { mimeType: detected, size: bytes.length, updatedAt: now } });
+}
+
+async function handleDeleteAvatar(request, env) {
+  if (!env.AVATARS) return handleDeleteAvatarLegacyD1(request, env);
+  const auth = await getAuth(request, env);
+  if (!auth) return fail(401, '请先登录后再继续。');
+  if (!sameOrigin(request)) return fail(403, '跨站请求被拒绝。');
+  const old = await env.DB.prepare('SELECT object_key, size_bytes FROM avatar_objects WHERE user_id = ?').bind(auth.user.id).first();
+  await purgeAvatarCache(request, auth.user.id);
+  if (old) {
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM avatar_objects WHERE user_id = ?').bind(auth.user.id),
+      env.DB.prepare('DELETE FROM user_avatars WHERE user_id = ?').bind(auth.user.id),
+      env.DB.prepare('UPDATE avatar_r2_usage SET storage_bytes = MAX(0, storage_bytes - ?) WHERE id = 1').bind(Number(old.size_bytes) || 0)
+    ]);
+    await purgeOldAvatarObject(env, old.object_key);
+  } else {
+    await env.DB.prepare('DELETE FROM user_avatars WHERE user_id = ?').bind(auth.user.id).run();
+  }
+  return json({ ok: true, avatarVersion: null });
+}
+
+async function handleGetAvatar(request, env, userId) {
+  if (!env.AVATARS) return handleGetAvatarLegacyD1(request, env, userId);
+  const row = await env.DB.prepare(
+    'SELECT object_key, mime_type, size_bytes, updated_at FROM avatar_objects WHERE user_id = ?'
+  ).bind(userId).first();
+  if (!row) return handleGetAvatarLegacyD1(request, env, userId);
+  const versioned = new URL(request.url).searchParams.get('v') === String(row.updated_at);
+  const size = Number(row.size_bytes);
+  const etag = '"avatar-' + row.updated_at + '-' + size + '"';
+  const headers = {
+    'content-type': row.mime_type,
+    'content-length': String(size),
+    'etag': etag,
+    'cache-control': versioned ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'x-content-type-options': 'nosniff',
+    'content-security-policy': "default-src 'none'; sandbox",
+    'cross-origin-resource-policy': 'same-origin'
+  };
+  if (request.headers.get('If-None-Match') === etag) return new Response(null, { status: 304, headers });
+  if (request.method.toUpperCase() === 'HEAD') return new Response(null, { status: 200, headers });
+  const cache = avatarCache();
+  const cacheKey = avatarCacheKey(request, userId);
+  let bytes = null;
+  if (cache) {
+    try {
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        const buffer = await cached.arrayBuffer();
+        if (buffer.byteLength === size) bytes = new Uint8Array(buffer);
+      }
+    } catch (err) { console.error('Avatar edge cache read failed', err); }
+  }
+  if (!bytes) {
+    const allowed = await reserveAvatarRead(env);
+    if (!allowed) return json({ error: '本月头像访问次数已达免费额度安全上限，请稍后再试。', code: 'AVATAR_CLASS_B_BUDGET' }, 503, { 'Retry-After': '3600' });
+    let object = null;
+    try { object = await env.AVATARS.get(row.object_key); }
+    catch (err) { console.error('R2 avatar get failed', err); return fail(503, '头像读取暂时不可用，请稍后重试。'); }
+    if (!object) {
+      const legacy = await handleGetAvatarLegacyD1(request, env, userId);
+      if (legacy.status === 200) return legacy;
+      return fail(404, '没有找到这个头像。');
+    }
+    const buffer = await object.arrayBuffer();
+    bytes = new Uint8Array(buffer);
+    if (bytes.length !== size) console.error('Avatar size mismatch', { userId, expected: size, actual: bytes.length });
+    if (cache) {
+      try {
+        await cache.put(cacheKey, new Response(bytes, {
+          status: 200,
+          headers: { ...headers, 'cache-control': 'public, max-age=31536000, immutable' }
+        }));
+      } catch (err) { console.error('Avatar edge cache write failed', err); }
+    }
+  }
+  return new Response(bytes, { status: 200, headers });
 }
 
 async function handleChangePassword(request, env) {
@@ -590,7 +809,7 @@ async function handleListIssues(request, env) {
   const listResult = await env.DB.prepare(
     `SELECT i.id, i.title, i.body, i.status, i.created_at, i.updated_at, i.closed_at, i.hidden_at,
             u.id AS author_id, u.display_name AS author_name,
-            (SELECT av.updated_at FROM user_avatars av WHERE av.user_id = u.id) AS author_avatar_version,
+            (SELECT av.updated_at FROM avatar_objects av WHERE av.user_id = u.id) AS author_avatar_version,
             CASE WHEN u.role = 'admin' THEN 'site_admin' WHEN ma.user_id IS NOT NULL THEN 'admin' ELSE 'member' END AS author_role,
             h.id AS hidden_by_id, h.display_name AS hidden_by_name,
             (SELECT COUNT(*) FROM comments cc WHERE cc.issue_id = i.id) AS comment_count
@@ -635,7 +854,7 @@ async function loadIssueById(env, issueId) {
   const row = await env.DB.prepare(
     `SELECT i.id, i.title, i.body, i.status, i.created_at, i.updated_at, i.closed_at, i.hidden_at,
             u.id AS author_id, u.display_name AS author_name,
-            (SELECT av.updated_at FROM user_avatars av WHERE av.user_id = u.id) AS author_avatar_version,
+            (SELECT av.updated_at FROM avatar_objects av WHERE av.user_id = u.id) AS author_avatar_version,
             CASE WHEN u.role = 'admin' THEN 'site_admin' WHEN ma.user_id IS NOT NULL THEN 'admin' ELSE 'member' END AS author_role,
             c.id AS closed_by_id, c.display_name AS closed_by_name,
             h.id AS hidden_by_id, h.display_name AS hidden_by_name,
@@ -668,7 +887,7 @@ async function handleIssueComments(request, env, issueId) {
     env.DB.prepare(
       `SELECT c.id, c.issue_id, c.body, c.is_admin, c.created_at, c.parent_comment_id,
               u.id AS author_id, u.display_name AS author_name,
-              (SELECT av.updated_at FROM user_avatars av WHERE av.user_id = u.id) AS author_avatar_version,
+              (SELECT av.updated_at FROM avatar_objects av WHERE av.user_id = u.id) AS author_avatar_version,
               CASE WHEN u.role = 'admin' THEN 'site_admin' WHEN ma.user_id IS NOT NULL THEN 'admin' ELSE 'member' END AS author_role
        FROM comments c JOIN users u ON u.id = c.author_id
        LEFT JOIN moderator_appointments ma ON ma.user_id = u.id
@@ -756,7 +975,7 @@ async function handlePublicProfile(request, env, userId) {
   const user = await env.DB.prepare(
     `SELECT u.id, u.display_name, u.role, u.created_at,
             EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed
-            , (SELECT av.updated_at FROM user_avatars av WHERE av.user_id = u.id) AS avatar_version
+            , (SELECT av.updated_at FROM avatar_objects av WHERE av.user_id = u.id) AS avatar_version
      FROM users u WHERE u.id = ?`
   ).bind(userId).first();
   if (!user) return fail(404, '没有找到这个用户。');
@@ -814,7 +1033,7 @@ async function handleListMembers(request, env) {
   const result = await env.DB.prepare(
     `SELECT u.id, u.display_name, u.role, u.created_at,
             EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS is_appointed,
-            (SELECT av.updated_at FROM user_avatars av WHERE av.user_id = u.id) AS avatar_version
+            (SELECT av.updated_at FROM avatar_objects av WHERE av.user_id = u.id) AS avatar_version
      FROM users u
      ORDER BY CASE WHEN u.role = 'admin' THEN 0
                    WHEN EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) THEN 1
