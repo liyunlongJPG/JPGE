@@ -13,9 +13,11 @@
         │  HTTPS / 同源 fetch + HttpOnly 会话 Cookie
         ▼
 Cloudflare Worker（src/worker.js）
-        │  参数化 SQL
+        │  参数化 SQL                  │  HTTPS（仅发信）
         ▼
 Cloudflare D1 数据库（jpge-forum）
+                                      ▼
+                              Resend（发信域名 jpgelcga.xyz）
 ```
 
 - `index.html`：论坛前端（服务端分页列表、按议题异步加载回复、侧栏注册成员列表、全站自定义头像）、独立账号管理页（`#/account`，含头像上传/移除与浏览器端自动压缩）及保留的「网站测试」功能。
@@ -27,7 +29,10 @@ Cloudflare D1 数据库（jpge-forum）
 
 ## 账号与权限
 
-- 使用邮箱 + 密码注册；邮箱统一转小写后存储并唯一约束。
+- 使用邮箱 + 密码注册；邮箱统一转小写后存储并唯一约束。注册后先输入邮件中的 **6 位验证码**，验证成功才创建登录会话；未验证账号不能登录或调用需要登录的接口。
+- 验证码有效期 **15 分钟**，最多尝试 **5 次**；同一邮箱 **60 秒**内不能重复发送。重发后旧验证码立即失效。未验证账号输入正确密码登录时会重新发送验证码并进入验证页（冷却期内沿用已发送的验证码）。
+- 验证邮件通过 Resend 从 `issue提交区 <no-reply@jpgelcga.xyz>` 发送。站点只保存验证码的加盐哈希（另有 Worker 密钥 pepper），不保存明文验证码。升级前已有的账号视为已验证，不受影响。
+- **Resend 免费额度护栏**：免费层为每日 100 封、每月 3000 封；应用侧只使用 80%：**每日 80 封、每月 2400 封**，UTC 跨日/跨月自动重置。达到上限时拒绝发送并明确提示今日或本月已达上限；发送失败也保守计入已用次数。
 - 三级角色：**网站管理员 `site_admin` → 管理员 `admin` → 普通成员 `member`**。
 - 首个注册的账号自动成为网站管理员；`users.role = 'admin'` 的唯一初始账号即网站管理员，后续注册账号为普通成员。由网站管理员任命的普通管理员记录在 `moderator_appointments` 表，不改变初始网站管理员唯一性。
 - 登录后由服务端 `/api/auth/me` 返回有效角色，界面自动显示「网站管理员」「管理员」或普通成员身份。
@@ -53,6 +58,7 @@ Cloudflare D1 数据库（jpge-forum）
 - 会话：256 位随机会话令牌，通过 `HttpOnly; SameSite=Lax; Secure` Cookie 传递；D1 只保存令牌的 SHA-256 摘要，30 天过期。修改密码会撤销该账号的其他会话。
 - 输入：客户端与服务端双重校验邮箱、昵称、密码、标题、留言长度；用户内容一律用 DOM `textContent` 写入页面，防止脚本注入。
 - SQL：全部使用预编译参数绑定。
+- 邮箱验证：验证码为密码学随机 6 位数字，只保存加盐 SHA-256 哈希；校验采用恒定时间比较。验证码、重发冷却、尝试次数及邮件额度均由 D1/Worker 服务端强制执行。
 - 写接口：要求 `application/json` 并校验同源 `Origin`，降低 CSRF 风险；错误信息不会泄露密码、邮箱注册状态之外的敏感数据（登录统一返回“邮箱或密码不正确”）。
 - 数据库结构：外键约束 + 唯一索引保证邮箱唯一，并限制并发引导时最多只有一个初始网站管理员；任命的普通管理员通过独立关联表管理。
 
@@ -61,8 +67,10 @@ Cloudflare D1 数据库（jpge-forum）
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/health` | Worker 与 D1 健康检查 |
-| POST | `/api/auth/register` | 邮箱注册并自动登录 |
-| POST | `/api/auth/login` | 邮箱密码登录 |
+| POST | `/api/auth/register` | 邮箱注册并发送 6 位验证码；不创建会话，验证成功后才能登录 |
+| POST | `/api/auth/verify-email` | 提交 `email` 与 `code` 验证邮箱；成功后标记已验证并创建会话 |
+| POST | `/api/auth/resend-verification` | 重新发送验证码，60 秒冷却；未知或已验证邮箱返回通用响应且不发信 |
+| POST | `/api/auth/login` | 邮箱密码登录；未验证邮箱返回 `403`、`EMAIL_VERIFICATION_REQUIRED` 并重新发送验证码 |
 | POST | `/api/auth/logout` | 退出登录并撤销当前会话 |
 | GET | `/api/auth/me` | 当前登录账号及角色 |
 | PATCH | `/api/account/profile` | 修改显示昵称 |
@@ -106,7 +114,8 @@ npx wrangler d1 execute jpge-forum --remote --file schema.sql
 npx wrangler r2 bucket create jpge-avatars --location apac
 
 # 4. 部署 Worker 与静态资源
+# RESEND_API_KEY、EMAIL_CODE_PEPPER 通过 `wrangler secret put` 配置，不写入仓库
 npx wrangler deploy
 ```
 
-注册接口按邮箱唯一。普通访客可浏览议题；提交议题和留言必须先登录。修改密码需要输入当前密码。
+注册接口按邮箱唯一。普通访客可浏览议题；提交议题和留言必须先登录并完成邮箱验证。修改密码需要输入当前密码。
