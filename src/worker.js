@@ -326,7 +326,7 @@ async function issueEmailVerification(env, user, now = nowMs()) {
      ON CONFLICT(user_id) DO UPDATE SET
        code_hash = excluded.code_hash, salt = excluded.salt, expires_at = excluded.expires_at, sent_at = excluded.sent_at, attempts = 0`
   ).bind(user.id, codeHash, salt, expiresAt, now).run();
-  const subject = 'issue提交区邮箱验证码';
+  const subject = '验证码';
   const text = '你的验证码是：' + code + '\n\n15 分钟内有效。请勿转发给他人。\n如果不是你本人操作，请忽略此邮件。';
   const html = '<p>你的验证码是：</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">' + code + '</p><p>15 分钟内有效。请勿转发给他人。</p><p>如果不是你本人操作，请忽略此邮件。</p>';
   const sent = await sendResendEmail(env, user.email, subject, text, html);
