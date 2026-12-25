@@ -424,6 +424,24 @@
     .avatar.admin { background: linear-gradient(140deg, #172554, #3157f6 60%, #6b8cff); box-shadow: 0 4px 12px rgba(49, 87, 246, .3), inset 0 0 0 1px rgba(255, 255, 255, .2); }
     .avatar.has-image { background: var(--surface-strong); }
     .avatar img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+    .avatar-zoom-trigger { border: 0; padding: 0; font: inherit; color: inherit; appearance: none; cursor: zoom-in; }
+    .avatar-zoom-trigger:disabled { cursor: default; }
+    .avatar-zoom-trigger:not(:disabled):hover .avatar { transform: scale(1.04); }
+    .avatar-zoom-trigger .avatar { transition: transform .18s ease, box-shadow .18s ease; }
+    .avatar-zoom-trigger:focus-visible { outline: none; }
+    .avatar-zoom-trigger:focus-visible .avatar { box-shadow: 0 0 0 3px var(--brand-soft), var(--focus); }
+    dialog.avatar-lightbox { width: auto; max-width: none; max-height: none; margin: auto; padding: 0; border: 0; border-radius: 0; background: transparent; color: #fff; overflow: visible; }
+    dialog.avatar-lightbox::backdrop { background: rgba(5, 10, 23, .82); backdrop-filter: blur(6px); }
+    .avatar-lightbox-shell { position: relative; display: flex; flex-direction: column; align-items: center; gap: 13px; max-width: 92vw; padding: 0; }
+    .avatar-lightbox-stage { position: relative; display: grid; place-items: center; max-width: 90vw; max-height: 78vh; border-radius: 18px; overflow: hidden; background: #fff; box-shadow: 0 26px 80px rgba(0, 0, 0, .48), 0 0 0 1px rgba(255, 255, 255, .16); }
+    .avatar-lightbox-stage img { display: block; width: auto; height: auto; max-width: 88vw; max-height: 76vh; object-fit: contain; background: #fff; }
+    .avatar-lightbox-close { position: absolute; top: 10px; right: 10px; z-index: 2; width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border: 1px solid rgba(255, 255, 255, .25); border-radius: 50%; background: rgba(15, 23, 42, .72); color: #fff; cursor: pointer; backdrop-filter: blur(8px); transition: background .16s ease, transform .16s ease; }
+    .avatar-lightbox-close:hover { background: rgba(15, 23, 42, .92); transform: scale(1.05); }
+    .avatar-lightbox-close:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(255, 255, 255, .55); }
+    .avatar-lightbox-close svg { width: 19px; height: 19px; }
+    .avatar-lightbox-meta { display: flex; align-items: center; justify-content: center; gap: 6px 10px; flex-wrap: wrap; color: #fff; font-size: 13px; line-height: 1.6; text-align: center; text-shadow: 0 1px 8px rgba(0, 0, 0, .5); }
+    .avatar-lightbox-meta strong { font-weight: 650; }
+    .avatar-lightbox-meta span { color: rgba(255, 255, 255, .72); font-size: 12px; font-variant-numeric: tabular-nums; }
 
     /* ---------- Empty states ---------- */
     .empty-state { padding: 42px 24px 52px; text-align: center; }
@@ -692,7 +710,7 @@
     .public-profile-cover { position: relative; overflow: hidden; padding: 31px 26px 24px; border-bottom: 1px solid var(--line); background: linear-gradient(135deg, var(--brand-soft), var(--surface) 54%, var(--accent-soft)); }
     .public-profile-cover::after { content: ""; position: absolute; right: -36px; top: -50px; width: 170px; height: 170px; border-radius: 50%; border: 24px solid rgba(255, 255, 255, .26); pointer-events: none; }
     .public-profile-head { position: relative; z-index: 1; display: flex; align-items: center; gap: 16px; padding-right: 22px; }
-    .public-avatar { flex-shrink: 0; }
+    .public-avatar { flex-shrink: 0; background: transparent; border-radius: 50%; }
     .public-avatar .avatar { width: 74px; height: 74px; font-size: 27px; border: 4px solid var(--surface); box-shadow: 0 10px 24px rgba(25, 39, 79, .18); }
     .public-identity { min-width: 0; }
     .public-identity h2 { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin: 0 0 6px; color: var(--ink); font-size: 23px; font-weight: 790; line-height: 1.35; letter-spacing: -.03em; overflow-wrap: anywhere; }
@@ -745,7 +763,7 @@
     .profile-card { position: sticky; top: 94px; padding: 25px 22px 22px; border-radius: 24px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-md); text-align: center; overflow: hidden; }
     .profile-card::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 82px; background: linear-gradient(120deg, var(--brand-soft), var(--accent-soft)); opacity: .9; }
     .profile-card > * { position: relative; z-index: 1; }
-    .profile-avatar { margin: 12px auto 12px; display: grid; place-items: center; width: 72px; height: 72px; }
+    .profile-avatar { margin: 12px auto 12px; display: grid; place-items: center; width: 72px; height: 72px; background: transparent; border-radius: 50%; }
     .profile-avatar .avatar { width: 72px; height: 72px; font-size: 27px; border: 4px solid var(--surface); box-shadow: 0 8px 22px rgba(25, 39, 79, .2); }
     .profile-name { margin: 0; display: flex; align-items: center; justify-content: center; gap: 7px; flex-wrap: wrap; color: var(--ink); font-size: 20px; font-weight: 780; letter-spacing: -.025em; overflow-wrap: anywhere; }
     .profile-email { display: inline-flex; align-items: center; gap: 5px; margin: 5px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
@@ -774,7 +792,7 @@
     .account-success { display: flex; align-items: center; gap: 7px; padding: 8px 0 0; color: var(--open-ink); font-size: 12.5px; font-weight: 600; }
     .account-success svg { width: 15px; height: 15px; }
     .avatar-editor { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
-    .avatar-editor-preview { width: 112px; height: 112px; flex-shrink: 0; display: grid; place-items: center; border-radius: 50%; background: var(--surface-soft); box-shadow: 0 0 0 1px var(--line); }
+    .avatar-editor-preview { width: 112px; height: 112px; flex-shrink: 0; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: var(--surface-soft); box-shadow: 0 0 0 1px var(--line); }
     .avatar-editor-preview .avatar { width: 104px; height: 104px; font-size: 36px; border: 4px solid var(--surface); box-shadow: 0 8px 22px rgba(25, 39, 79, .2); }
     .avatar-editor-main { flex: 1 1 230px; min-width: 0; }
     .avatar-editor-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -1178,6 +1196,17 @@
     </div>
   </dialog>
 
+  <!-- ==================== 头像大图预览 ==================== -->
+  <dialog class="avatar-lightbox" id="avatarLightbox" aria-labelledby="avatarLightboxTitle">
+    <div class="avatar-lightbox-shell">
+      <div class="avatar-lightbox-stage">
+        <button type="button" class="avatar-lightbox-close" data-close-dialog aria-label="关闭头像大图" title="关闭"><span data-icon="x"></span></button>
+        <img id="avatarLightboxImg" alt="">
+      </div>
+      <div class="avatar-lightbox-meta"><strong id="avatarLightboxTitle"></strong><span id="avatarLightboxDetail"></span></div>
+    </div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <!-- 原 index.html 的完整页面（UTF-8 Base64），只在「网站测试」功能中通过隔离的 iframe 运行 -->
@@ -1308,6 +1337,46 @@
       span.textContent = initial;
     }
     return span;
+  }
+
+  function makeAvatarZoomButton(user, avatarNode, className) {
+    const button = el('button', className);
+    button.type = 'button';
+    button.appendChild(avatarNode);
+    const hasAvatar = Boolean(user && user.id && user.avatarVersion);
+    if (hasAvatar) {
+      button.classList.add('avatar-zoom-trigger');
+      button.title = '点击查看头像大图';
+      button.setAttribute('aria-label', '查看 ' + user.displayName + ' 的头像大图');
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        openAvatarLightbox(user);
+      });
+    } else {
+      button.disabled = true;
+      button.tabIndex = -1;
+      button.setAttribute('aria-label', (user && user.displayName ? user.displayName : '成员') + ' 的默认首字头像');
+    }
+    return button;
+  }
+
+  function openAvatarLightbox(user) {
+    if (!user || !user.id || !user.avatarVersion) return;
+    const dialog = $('avatarLightbox');
+    const img = $('avatarLightboxImg');
+    if (!dialog || !img) return;
+    $('avatarLightboxTitle').textContent = (user.displayName || '成员') + '的头像';
+    $('avatarLightboxDetail').textContent = '正在加载大图…';
+    img.alt = (user.displayName || '成员') + '的头像大图';
+    img.onload = () => {
+      if (img.naturalWidth && img.naturalHeight) $('avatarLightboxDetail').textContent = img.naturalWidth + ' × ' + img.naturalHeight + ' 像素';
+    };
+    img.onerror = () => {
+      if (dialog.open) dialog.close();
+      showToast('头像大图加载失败，请稍后重试。', 'error');
+    };
+    img.src = avatarUrl(user.id, user.avatarVersion);
+    if (!dialog.open) dialog.showModal();
   }
 
   function buildAvatarTrigger(user, size = 'md', adminStyle = null) {
@@ -3190,8 +3259,7 @@
     const frag = document.createDocumentFragment();
     const cover = el('div', 'public-profile-cover');
     const head = el('div', 'public-profile-head');
-    const avatarWrap = el('div', 'public-avatar');
-    avatarWrap.appendChild(makeAvatar(profile.displayName, isModeratorRole(profile.role), 'lg', profile));
+    const avatarWrap = makeAvatarZoomButton(profile, makeAvatar(profile.displayName, isModeratorRole(profile.role), 'lg', profile), 'public-avatar');
     const identity = el('div', 'public-identity');
     const name = el('h2', '', profile.displayName);
     name.id = 'profileDialogTitle';
@@ -3532,8 +3600,7 @@
     head.append(icon, copy);
     panel.appendChild(head);
     const editor = el('div', 'avatar-editor');
-    const preview = el('div', 'avatar-editor-preview');
-    preview.appendChild(makeAvatar(currentUser.displayName, isAdmin(), 'lg', currentUser));
+    const preview = makeAvatarZoomButton(currentUser, makeAvatar(currentUser.displayName, isAdmin(), 'lg', currentUser), 'avatar-editor-preview');
     const main = el('div', 'avatar-editor-main');
     const actions = el('div', 'avatar-editor-actions');
     const input = el('input', 'avatar-file-input');
@@ -3570,8 +3637,7 @@
   function buildProfileCard() {
     const card = el('section', 'profile-card');
     card.setAttribute('aria-label', '账号资料');
-    const avatarWrap = el('div', 'profile-avatar');
-    avatarWrap.appendChild(makeAvatar(currentUser.displayName, isAdmin(), 'lg', currentUser));
+    const avatarWrap = makeAvatarZoomButton(currentUser, makeAvatar(currentUser.displayName, isAdmin(), 'lg', currentUser), 'profile-avatar');
     card.appendChild(avatarWrap);
     const name = el('h2', 'profile-name', currentUser.displayName);
     if (isAdmin()) name.appendChild(makeRoleBadge(currentUser.role));
@@ -3814,6 +3880,14 @@
     });
     $('confirmDialog').addEventListener('close', () => { pendingConfirm = null; });
     $('profileDialog').addEventListener('close', () => { profileRequestSeq++; });
+    $('avatarLightbox').addEventListener('close', () => {
+      const img = $('avatarLightboxImg');
+      img.onload = null;
+      img.onerror = null;
+      img.removeAttribute('src');
+      img.alt = '';
+      $('avatarLightboxDetail').textContent = '';
+    });
     document.querySelectorAll('dialog').forEach((dialog) => {
       dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
       dialog.querySelectorAll('[data-close-dialog]').forEach((btn) => btn.addEventListener('click', () => dialog.close()));
