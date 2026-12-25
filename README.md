@@ -2,7 +2,7 @@
 
 站点展示名称为 **issue提交区**（项目与 Cloudflare 资源标识仍为 `JPGE` / `jpge`）。
 
-一个部署在 Cloudflare Workers 上的论坛，使用 D1（SQLite）存储云端数据，支持邮箱注册登录、议题、留言与多级回复、成员公开资料和管理员权限控制。
+一个部署在 Cloudflare Workers 上的论坛，使用 D1（SQLite）存储账号、帖子、回复与头像元数据，使用 Cloudflare R2 存储头像图片，支持邮箱注册登录、议题、留言与多级回复、成员公开资料和管理员权限控制。
 
 线上地址：<https://jpgelcga.xyz/>
 
@@ -21,8 +21,8 @@ Cloudflare D1 数据库（jpge-forum）
 - `index.html`：论坛前端（服务端分页列表、按议题异步加载回复、侧栏注册成员列表、全站自定义头像）、独立账号管理页（`#/account`，含头像上传/移除与浏览器端自动压缩）及保留的「网站测试」功能。
 - 「网站测试」保留功能自检、交互测试和设备信息，从顶部导航或移动端烧瓶图标进入；旧版本地「最简论坛」已移除，侧栏不再显示测试入口卡片。
 - `src/worker.js`：REST API、注册登录、会话管理、账号资料、议题/留言业务与权限校验。
-- `schema.sql`：D1 表结构和索引。
-- `wrangler.jsonc`：Worker、静态资源和 D1 绑定配置。
+- `schema.sql`：D1 表结构和索引（含 R2 头像元数据与用量护栏）。
+- `wrangler.jsonc`：Worker、静态资源、D1 `DB` 与 R2 `AVATARS` 绑定配置（桶 `jpge-avatars`）。
 - `.assetsignore`：只把前端公开资源上传为静态资源，后端源码和配置不会被公开。
 
 ## 账号与权限
@@ -40,7 +40,10 @@ Cloudflare D1 数据库（jpge-forum）
 - 账号管理页（`#/account`）支持查看身份与活动统计、修改显示昵称、修改密码、退出登录。
 - **个人头像**：账号页支持上传 JPG、PNG、WebP、GIF；处理后的头像最大 **500 KiB（512,000 字节）**。原图不超过上限时保留原始字节直接上传；超过上限时在浏览器用 Canvas 自动调整质量和尺寸（起始最长边 1024px、优先 WebP）压缩到上限内再上传，并显示原图大小、压缩后大小、尺寸与格式。GIF 超限时按首帧转为静态头像；原图上限 20MB、像素上限 4000 万。移除头像后全站恢复为昵称首字头像。
 - **头像大图预览**：在账号页点击左侧资料卡头像或「个人头像」预览，或打开成员公开个人资料后点击头像，会打开全屏遮罩的大图弹窗，按原始宽高比展示云端实际存储的图片并标注像素尺寸。大图可通过右上角关闭按钮、点击遮罩或按 Esc 关闭；支持键盘 Enter 打开，并适配移动端视口。没有自定义头像或已移除头像时入口禁用，不打开空弹窗。
-- 头像以原始二进制保存在独立的 `user_avatars` 表（D1 BLOB，每行只存一张头像，不随用户/帖子列表查询读取大字段）。公开读取接口为 `GET /api/users/:id/avatar?v=<版本>`；版本号变化会立即更新 URL，带正确版本的响应可长期缓存并支持 ETag / 304。Worker 只接受白名单图片 MIME，并通过文件魔数独立验证；SVG、HTML、伪装格式、超限文件与跨站上传均被拒绝。
+- 头像图片以原始二进制存入 Cloudflare R2 Standard 桶 `jpge-avatars`，对象键为 `avatars/<userId>/<version>.<ext>`；D1 的 `avatar_objects` 仅保存对象键、MIME、字节数和版本。更新头像时上传新对象、失效边缘缓存、提交元数据并清理旧对象；删除头像会清理 R2 对象、边缘缓存和存储计数。旧的 `user_avatars` D1 BLOB 表保留用于迁移/降级回退，正常上传不再写入大字段。
+- 公开读取接口为 `GET /api/users/:id/avatar?v=<版本>`；版本号变化会立即更新 URL，带正确版本的响应可长期缓存并支持 ETag / 304。Worker 使用 Cache API 缓存头像字节：边缘缓存命中、HEAD 元数据请求和匹配 ETag 的 304 都不消耗 R2 读取操作；缓存未命中才读取 R2 并计入 Class B。
+- **R2 免费额度护栏**：免费层为 10 GB-month Standard 存储、每月 100 万次 Class A、1000 万次 Class B。Worker 只使用其中 80%：存储总预算 **8 GiB**、Class A **80 万次/月**、Class B **800 万次/月**。D1 的 `avatar_r2_usage` 记录存储字节、UTC 月份与读写计数，达到预算时主动返回 `429`（上传次数）、`507`（存储空间）或 `503`（未命中缓存的读取）；缓存命中的读取继续可用，跨月自动重置操作计数。月度次数为 Worker 应用层计数，控制台/其他脚本直接操作 R2 仍应留意用量。
+- Worker 只接受白名单图片 MIME，并通过文件魔数独立验证；SVG、HTML、伪装格式、超限文件与跨站上传均被拒绝。
 - 每条留言/回复旁有「回复」按钮，可针对指定留言进行回复，多级回复嵌套展示并显示被回复人；回复同样保存在 D1 的 `comments` 表（`parent_comment_id` 自关联）。
 - 点击议题列表、议题详情或留言旁的任意账号头像，可查看该成员的公开资料：昵称、角色、加入时间、发布议题数、留言与回复数、最近议题和最近参与讨论。公开资料接口不返回邮箱、密码或会话信息；自己的头像资料弹窗还提供进入账号管理的入口。
 
@@ -64,7 +67,7 @@ Cloudflare D1 数据库（jpge-forum）
 | GET | `/api/auth/me` | 当前登录账号及角色 |
 | PATCH | `/api/account/profile` | 修改显示昵称 |
 | POST | `/api/account/password` | 验证当前密码后更新密码 |
-| POST | `/api/account/avatar` | 登录后上传头像，请求体为图片原始二进制，`Content-Type` 为 `image/jpeg`、`image/png`、`image/webp` 或 `image/gif`；最大 512,000 字节，校验魔数并写入 `user_avatars` |
+| POST | `/api/account/avatar` | 登录后上传头像，请求体为图片原始二进制，`Content-Type` 为 `image/jpeg`、`image/png`、`image/webp` 或 `image/gif`；最大 512,000 字节，校验魔数后写入 R2 与 `avatar_objects` 元数据；成功响应 `storage: "r2"`，受月度额度护栏保护 |
 | DELETE | `/api/account/avatar` | 登录后移除自己的头像，恢复默认首字头像 |
 | GET / HEAD | `/api/users/:id/avatar` | 公开读取头像二进制；支持 `?v=<avatarVersion>` 长期缓存、ETag / If-None-Match / 304；不存在返回 404 |
 | GET | `/api/issues` | 服务端分页议题列表。支持 `page`（默认 1）、`limit`（默认 8，最大 50）、`status=all\|open\|closed`、`sort=newest\|updated\|comments`、`q` 搜索；管理员另支持 `visibility=hidden\|all`（默认 `visible`）。只返回当前页摘要、`commentCount`、分页元数据和公开统计；管理员响应额外包含隐藏数量与 `hiddenAt/hiddenBy`，不返回回复内容 |
@@ -98,8 +101,9 @@ npx wrangler d1 execute jpge-forum --local --file schema.sql
 # 2. 启动完整本地 Worker（含静态资源、API、本地 D1）
 npx wrangler dev
 
-# 3. 首次部署前初始化远程 D1
+# 3. 首次部署前初始化远程 D1 并创建 R2 桶
 npx wrangler d1 execute jpge-forum --remote --file schema.sql
+npx wrangler r2 bucket create jpge-avatars --location apac
 
 # 4. 部署 Worker 与静态资源
 npx wrangler deploy
