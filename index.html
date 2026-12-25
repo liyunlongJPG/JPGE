@@ -1121,7 +1121,7 @@
           <span class="modal-icon" aria-hidden="true"><span data-icon="messagePlus"></span></span>
           <div>
             <h2 id="newIssueTitle">提交新议题</h2>
-            <p class="modal-subtitle">把你遇到的问题、想法或建议清楚地写下来。</p>
+            <p class="modal-subtitle">写下你的问题。</p>
           </div>
         </div>
         <button type="button" class="modal-close" data-close-dialog aria-label="关闭窗口"><span data-icon="x"></span></button>
@@ -1130,14 +1130,14 @@
         <div class="form-error" id="newIssueError" role="alert" hidden></div>
         <div class="form-identity" id="newIssueIdentity"></div>
         <div class="field">
-          <label class="field-label" for="issueTitle">议题标题 <small>一句话说清核心问题</small></label>
+          <label class="field-label" for="issueTitle">议题标题 <small>简洁的标题能帮助管理员识别问题</small></label>
           <input class="field-input" id="issueTitle" name="title" type="text" maxlength="100" autocomplete="off" required>
-          <div class="field-meta"><span>标题越具体，越容易得到回应</span><span id="issueTitleCount">0 / 100</span></div>
+          <div class="field-meta"><span>标题尽量简洁</span><span id="issueTitleCount">0 / 100</span></div>
         </div>
         <div class="field">
-          <label class="field-label" for="issueBody">详细描述 <small>补充背景、细节或你的想法</small></label>
+          <label class="field-label" for="issueBody">详细描述 <small>补充问题详情</small></label>
           <textarea class="field-textarea" id="issueBody" name="body" rows="6" maxlength="4000" placeholder="可以描述你遇到的情况、希望达到的结果，或者任何有助于讨论的细节…" required></textarea>
-          <div class="field-meta"><span>支持换行，发布后仍可继续在下方留言</span><span id="issueBodyCount">0 / 4000</span></div>
+          <div class="field-meta"><span>支持换行</span><span id="issueBodyCount">0 / 4000</span></div>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" data-close-dialog>取消</button>
@@ -1550,7 +1550,7 @@
 
   function avatarResultSummary(result) {
     if (!result.compressed) {
-      return '原图 ' + formatAvatarBytes(result.originalSize) + '，未超过 500KB，无需压缩，已上传为 ' + avatarTypeLabel(result.mime);
+      return '原图 ' + formatAvatarBytes(result.originalSize) + '，已上传 ' + avatarTypeLabel(result.mime);
     }
     let summary = '原图 ' + formatAvatarBytes(result.originalSize) + ' → 已自动压缩至 ' + formatAvatarBytes(result.size) + '（' + result.width + '×' + result.height + '，' + avatarTypeLabel(result.mime) + '）';
     if (result.originalType === 'image/gif') summary += '；GIF 动图按首帧转为静态头像';
@@ -1619,7 +1619,7 @@
       title: '移除当前头像？',
       subtitle: '将恢复为昵称首字头像',
       icon: 'trash', tone: 'red',
-      message: '移除后，你在帖子、回复、成员列表和公开资料中都会恢复为默认首字头像。之后可以随时重新上传。',
+      message: '移除后，会恢复为默认首字头像。',
       confirmLabel: '确认移除',
       confirmClass: 'btn-delete-issue',
       onConfirm: async () => {
@@ -1636,7 +1636,7 @@
           return;
         }
         currentUser = { ...currentUser, avatarVersion: null };
-        avatarNotice = { type: 'success', text: '头像已移除，已恢复为默认首字头像。' };
+        avatarNotice = { type: 'success', text: '头像已移除，已恢复为默认头像。' };
         renderAuthArea();
         await loadMembers(true);
         if (parseRoute().view === 'account') renderAccountPage();
@@ -2101,7 +2101,7 @@
     if (filterState.query.trim()) {
       wrap.appendChild(buildEmptyArt('search'));
       wrap.appendChild(el('h3', '', '没有找到匹配的议题'));
-      wrap.appendChild(el('p', '', '换个关键词试试，或者清空搜索与筛选条件，看看全部讨论。'));
+      wrap.appendChild(el('p', '', '换个关键词试试，或看看全部讨论。'));
       const btn = el('button', 'btn btn-secondary');
       btn.type = 'button';
       btn.append(makeIcon('sync', 16), document.createTextNode('清除搜索和筛选'));
@@ -2110,7 +2110,7 @@
     } else if (filterState.filter === 'hidden') {
       wrap.appendChild(buildEmptyArt('search'));
       wrap.appendChild(el('h3', '', '没有已隐藏的帖子'));
-      wrap.appendChild(el('p', '', '管理员隐藏的帖子会集中显示在这里，只有网站管理员和普通管理员可以查看、恢复或删除。'));
+      wrap.appendChild(el('p', '', '管理员隐藏的帖子只有网站管理员和普通管理员可以查看、恢复或删除。'));
       const btn = el('button', 'btn btn-secondary');
       btn.type = 'button';
       btn.append(makeIcon('message', 16), document.createTextNode('查看全部议题'));
@@ -2119,7 +2119,7 @@
     } else if (stats.total === 0) {
       wrap.appendChild(buildEmptyArt('new'));
       wrap.appendChild(el('h3', '', '这里还很安静，等你来开第一帖'));
-      wrap.appendChild(el('p', '', '把遇到的问题、冒出的想法或想提的建议写下来。每一个好讨论，都从一个具体的提问开始。'));
+      wrap.appendChild(el('p', '', '把遇到的问题或想提的建议写下来。'));
       const btn = el('button', 'btn btn-primary');
       btn.type = 'button';
       btn.append(makeIcon('messagePlus', 17), document.createTextNode('提交第一个议题'));
@@ -2128,7 +2128,7 @@
     } else if (filterState.filter === 'closed') {
       wrap.appendChild(buildEmptyArt('search'));
       wrap.appendChild(el('h3', '', '还没有已关闭的议题'));
-      wrap.appendChild(el('p', '', '当管理员关闭某个议题后，它会归档在这里。目前所有讨论都还在继续。'));
+      wrap.appendChild(el('p', '', '当管理员关闭某个议题后，它会归档在这里。目前暂无关闭的议题。'));
       const btn = el('button', 'btn btn-secondary');
       btn.type = 'button';
       btn.append(makeIcon('circleDot', 16), document.createTextNode('查看开放中的议题'));
@@ -2790,7 +2790,7 @@
     document.title = '加载中… · issue提交区';
     const card = el('div', 'detail-loading-card');
     card.setAttribute('role', 'status');
-    card.append(el('span', 'spinner'), el('strong', '', '正在加载议题详情与回复…'), el('span', '', '回复仅在打开议题时按需从云端读取'));
+    card.append(el('span', 'spinner'), el('strong', '', '正在加载议题详情与回复…'));
     $('detailMount').replaceChildren(buildDetailTopbar(), card);
   }
 
@@ -2847,7 +2847,7 @@
     } else if (issue.status === 'closed') {
       note.appendChild(document.createTextNode((issue.closedBy ? issue.closedBy.displayName : '管理员') + ' 已关闭此议题 · 仅管理员可操作'));
     } else {
-      note.appendChild(document.createTextNode('讨论开放中 · 登录账号均可留言'));
+      note.appendChild(document.createTextNode('讨论开放中'));
     }
     footer.appendChild(note);
     if (isAdmin()) {
@@ -2910,7 +2910,7 @@
       commentsSection.appendChild(state);
     } else if (issue.comments.length === 0) {
       const empty = el('div', 'comments-empty');
-      empty.append(makeIcon('message', 25), document.createTextNode(issue.status === 'closed' ? '此议题已关闭，暂时没有留言。' : '还没有留言，来留下第一条回复吧。'));
+      empty.append(makeIcon('message', 25), document.createTextNode(issue.status === 'closed' ? '此议题已关闭，暂时没有留言。' : '还没有留言。'));
       commentsSection.appendChild(empty);
     } else {
       commentsSection.appendChild(buildCommentList(issue));
@@ -3156,7 +3156,7 @@
       }
       return;
     }
-    showToast(role === 'admin' ? '已任命为管理员（无任命权）' : '已撤销管理员身份，恢复为普通成员', 'success');
+    showToast(role === 'admin' ? '已任命为管理员' : '已撤销管理员身份，恢复为普通成员', 'success');
     await refreshSession();
     renderAuthArea();
     await loadMembers(true);
@@ -3343,12 +3343,12 @@
     const mount = $('accountMount');
     const shell = el('div', 'account-shell');
     if (!currentUser) {
-      shell.appendChild(buildAccountHeading('ACCOUNT CENTER', '账号管理', '使用邮箱注册或登录 issue提交区，账号身份由云端统一管理。'));
+      shell.appendChild(buildAccountHeading('ACCOUNT CENTER', '账号管理', '使用邮箱注册或登录。'));
       shell.appendChild(buildAuthCard());
       mount.replaceChildren(shell);
       return;
     }
-    shell.appendChild(buildAccountHeading('ACCOUNT CENTER', '账号管理', '查看云端账号身份、更新个人资料与密码，以及管理当前登录状态。'));
+    shell.appendChild(buildAccountHeading('ACCOUNT CENTER', '账号管理', '查看云端账号身份、更新个人资料与密码，管理当前登录状态。'));
     const layout = el('div', 'account-layout');
     layout.append(buildProfileCard(), buildAccountSettings());
     shell.appendChild(layout);
@@ -3361,7 +3361,7 @@
     const icon = el('span', 'modal-icon' + (authMode === 'register' ? ' brand' : ''), '');
     icon.replaceChildren(makeIcon(authMode === 'register' ? 'userPlus' : 'user', 22));
     top.append(icon, el('h2', '', authMode === 'register' ? '创建你的 issue提交区账号' : '欢迎回到 issue提交区'));
-    top.appendChild(el('p', '', authMode === 'register' ? '使用邮箱注册。注册成功后会自动登录，并识别你的账号身份。' : '使用注册邮箱和密码登录，系统会自动识别普通成员、管理员或网站管理员身份。'));
+    top.appendChild(el('p', '', authMode === 'register' ? '使用邮箱注册。注册成功后会自动登录。' : '使用注册邮箱和密码登录。'));
     card.appendChild(top);
     const tabs = el('div', 'auth-tabs');
     tabs.setAttribute('role', 'tablist');
@@ -3437,16 +3437,13 @@
     form.noValidate = true;
     const error = el('div', 'form-error'); error.id = 'registerError'; error.setAttribute('role', 'alert'); error.hidden = true;
     form.appendChild(error);
-    const note = el('p', 'first-account-note');
-    note.append(makeIcon('shield', 16), el('span', '', '账号身份由服务器自动判定：首位注册的账号成为网站管理员，之后注册的账号为普通成员。'));
-    form.appendChild(note);
     const emailField = el('div', 'field');
     const emailLabel = el('label', 'field-label'); emailLabel.htmlFor = 'registerEmail'; emailLabel.append(document.createTextNode('邮箱'), el('small', '', '用于登录与账号识别'));
     const email = el('input', 'field-input'); email.id = 'registerEmail'; email.type = 'email'; email.maxLength = 254; email.autocomplete = 'email'; email.placeholder = 'name@example.com'; email.required = true;
     emailField.append(emailLabel, email);
     const nameField = el('div', 'field');
     const nameLabel = el('label', 'field-label'); nameLabel.htmlFor = 'registerNickname'; nameLabel.append(document.createTextNode('显示昵称'), el('small', '', '最多 20 个字符'));
-    const name = el('input', 'field-input'); name.id = 'registerNickname'; name.type = 'text'; name.maxLength = LIMITS.nickname; name.autocomplete = 'nickname'; name.placeholder = '大家会看到的称呼'; name.required = true;
+    const name = el('input', 'field-input'); name.id = 'registerNickname'; name.type = 'text'; name.maxLength = LIMITS.nickname; name.autocomplete = 'nickname'; name.placeholder = '称呼'; name.required = true;
     nameField.append(nameLabel, name);
     const grids = el('div', 'account-form-grid');
     const pwdWrap = el('div', 'field');
@@ -3458,7 +3455,7 @@
     const confirm = el('input', 'field-input'); confirm.id = 'registerConfirm'; confirm.type = 'password'; confirm.maxLength = LIMITS.passwordMax; confirm.autocomplete = 'new-password'; confirm.placeholder = '再次输入密码'; confirm.required = true;
     confirmWrap.append(confirmLabel, confirm);
     grids.append(pwdWrap, confirmWrap);
-    const hint = el('p', 'form-hint'); hint.append(makeIcon('lock', 14), el('span', '', '密码会加盐哈希后保存在云端，服务器不会保存明文密码。'));
+    const hint = el('p', 'form-hint'); hint.append(makeIcon('lock', 14), el('span', '', '密码会保存在云端'));
     const btn = el('button', 'btn btn-primary btn-block', '注册并登录'); btn.type = 'submit'; btn.id = 'registerSubmitBtn'; btn.style.height = '44px'; btn.prepend(makeIcon('userPlus', 17));
     const footer = el('div', 'modal-footer'); footer.style.marginTop = '0'; footer.appendChild(btn);
     const switchHint = el('p', 'auth-switch-hint', '已经有账号了？');
@@ -3501,8 +3498,7 @@
     const params = accountParams();
     const next = params.get('next');
     const message = isNew ? '注册成功，已自动登录' : '登录成功';
-    const roleNotice = user.role === 'site_admin' ? ' · 已识别为网站管理员' : (user.role === 'admin' ? ' · 已识别为管理员' : '');
-    showToast(message + roleNotice, 'success');
+    showToast(message, 'success');
     if (next === 'newIssue') {
       location.hash = '#/';
       setTimeout(() => openNewIssueDialog(), 140);
@@ -3532,7 +3528,7 @@
     const head = el('div', 'account-panel-head');
     const icon = el('span', 'account-panel-icon'); icon.appendChild(makeIcon('image', 19));
     const copy = el('div');
-    copy.append(el('h2', '', '个人头像'), el('p', '', '选择一张图片作为账号头像；超过 500KB 会自动压缩后再上传。'));
+    copy.append(el('h2', '', '个人头像'), el('p', '', '上传头像。'));
     head.append(icon, copy);
     panel.appendChild(head);
     const editor = el('div', 'avatar-editor');
@@ -3560,7 +3556,7 @@
     remove.append(makeIcon('trash', 15), document.createTextNode('移除头像'));
     remove.addEventListener('click', askRemoveAvatar);
     actions.append(input, choose, remove);
-    const help = el('p', 'avatar-help', '支持 JPG、PNG、WebP、GIF，处理后的头像最大 500KB。超限图片会在浏览器内自动降低画质或尺寸后上传；GIF 动图超限时按首帧转为静态头像。原图最大支持 20MB。');
+    const help = el('p', 'avatar-help', '支持 JPG、PNG、WebP、GIF；GIF 动图超限时按首帧转为静态头像。原图最大支持 20MB。');
     const status = el('div', 'avatar-status');
     status.id = 'avatarUploadStatus'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
     fillAvatarStatus(status);
@@ -3600,7 +3596,7 @@
       roleDesc = '你是网站管理员，可以管理议题，还可以任命或撤销其他成员的管理员身份。';
     } else if (isAdmin()) {
       roleTitle = '管理员账号';
-      roleDesc = '你由网站管理员任命，可以关闭或重开议题、在已关闭的议题下留言；没有任命或撤销管理员的权利。';
+      roleDesc = '你由网站管理员任命，可以关闭或重开议题、在已关闭的议题下留言；没有任命或撤销其他管理员的权利。';
     }
     roleCopy.appendChild(el('strong', '', roleTitle));
     roleCopy.appendChild(el('p', '', roleDesc));
@@ -3717,7 +3713,7 @@
     const sessionPanel = el('section', 'account-panel session-panel');
     const sessionCopy = el('div', 'session-copy');
     const strong = el('strong'); strong.append(el('span', 'online-dot'), document.createTextNode('当前浏览器已登录'));
-    sessionCopy.append(strong, el('p', '', '云端使用 HttpOnly Cookie 保存会话。退出登录后，需要重新输入邮箱和密码。'));
+    sessionCopy.append(strong, el('p', '', '退出登录后，需要重新输入邮箱和密码。'));
     const logoutBtn = el('button', 'btn btn-logout', '退出登录'); logoutBtn.type = 'button'; logoutBtn.id = 'accountLogoutBtn'; logoutBtn.prepend(makeIcon('logout', 17));
     logoutBtn.addEventListener('click', async () => {
       setButtonBusy(logoutBtn, true, '正在退出…');
