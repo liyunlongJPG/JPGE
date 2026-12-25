@@ -2,6 +2,9 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "jpge",
   "main": "src/worker.js",
+  "vars": {
+    "RESEND_FROM": "issue提交区 <no-reply@jpgelcga.xyz>"
+  },
   "compatibility_date": "2026-12-17",
   "observability": {
     "enabled": true
