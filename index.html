@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="issue提交区">
+  <meta name="description" content="issue提交区：提交议题、参与讨论，让每一个问题都有回响。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%233157f6'/%3E%3Cstop offset='1' stop-color='%236381ff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath d='M8.2 6.2h12.4a3.6 3.6 0 0 1 3.6 3.6v9a3.6 3.6 0 0 1-3.6 3.6h-4.9L10 25.8V22.4H8.2a3.6 3.6 0 0 1-3.6-3.6v-9a3.6 3.6 0 0 1 3.6-3.6Z' fill='white'/%3E%3Ccircle cx='11.6' cy='14.4' r='1.45' fill='%233157f6' opacity='.55'/%3E%3Ccircle cx='16.4' cy='14.4' r='1.45' fill='%233157f6' opacity='.78'/%3E%3Ccircle cx='21.2' cy='14.4' r='1.45' fill='%233157f6'/%3E%3C/svg%3E">
-  <title>issue提交区</title>
+  <title>issue提交区 · 让每一个问题都有回响</title>
   <script>
     (function () {
       try {
@@ -407,7 +407,7 @@
     .issue-card:hover .comment-badge { background: var(--brand-soft); color: var(--brand-ink); }
 
     .avatar {
-      display: inline-grid; place-items: center; border-radius: 50%; flex-shrink: 0;
+      position: relative; overflow: hidden; display: inline-grid; place-items: center; border-radius: 50%; flex-shrink: 0;
       color: #fff; font-weight: 700; line-height: 1; letter-spacing: 0;
       box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16);
       -webkit-user-select: none; user-select: none;
@@ -422,6 +422,8 @@
     .avatar.t4 { background: linear-gradient(135deg, #cf2f78, #f472b6); }
     .avatar.t5 { background: linear-gradient(135deg, #475569, #7b8ba3); }
     .avatar.admin { background: linear-gradient(140deg, #172554, #3157f6 60%, #6b8cff); box-shadow: 0 4px 12px rgba(49, 87, 246, .3), inset 0 0 0 1px rgba(255, 255, 255, .2); }
+    .avatar.has-image { background: var(--surface-strong); }
+    .avatar img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 
     /* ---------- Empty states ---------- */
     .empty-state { padding: 42px 24px 52px; text-align: center; }
@@ -771,6 +773,22 @@
     .account-form-foot .form-hint { flex: 1 1 200px; margin: 0; }
     .account-success { display: flex; align-items: center; gap: 7px; padding: 8px 0 0; color: var(--open-ink); font-size: 12.5px; font-weight: 600; }
     .account-success svg { width: 15px; height: 15px; }
+    .avatar-editor { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+    .avatar-editor-preview { width: 112px; height: 112px; flex-shrink: 0; display: grid; place-items: center; border-radius: 50%; background: var(--surface-soft); box-shadow: 0 0 0 1px var(--line); }
+    .avatar-editor-preview .avatar { width: 104px; height: 104px; font-size: 36px; border: 4px solid var(--surface); box-shadow: 0 8px 22px rgba(25, 39, 79, .2); }
+    .avatar-editor-main { flex: 1 1 230px; min-width: 0; }
+    .avatar-editor-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .avatar-editor-actions .btn svg { width: 15px; height: 15px; }
+    .avatar-help { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
+    .avatar-status { display: flex; align-items: flex-start; gap: 7px; margin-top: 11px; padding: 9px 11px; border-radius: 11px; font-size: 12px; font-weight: 550; line-height: 1.65; overflow-wrap: anywhere; }
+    .avatar-status:empty { display: none; }
+    .avatar-status svg { width: 15px; height: 15px; margin-top: 2px; flex-shrink: 0; }
+    .avatar-status.processing { background: var(--surface-soft); color: var(--muted); }
+    .avatar-status.success { background: var(--open-soft); color: var(--open-ink); }
+    .avatar-status.compressed { background: var(--accent-soft); color: #a44a17; }
+    html[data-theme="dark"] .avatar-status.compressed { color: var(--accent); }
+    .avatar-status.error { background: var(--danger-soft); color: var(--danger); }
+    .avatar-status .spinner { width: 15px; height: 15px; margin-top: 2px; flex-shrink: 0; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--brand); animation: spin .8s linear infinite; }
     .session-panel { display: flex; align-items: center; justify-content: space-between; gap: 14px 18px; flex-wrap: wrap; }
     .session-copy strong { display: flex; align-items: center; gap: 7px; color: var(--ink); font-size: 14px; font-weight: 700; }
     .session-copy strong .online-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--open); box-shadow: 0 0 0 4px var(--open-soft); }
@@ -1214,7 +1232,9 @@
     userMinus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11h-6"/>',
     eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
     eyeOff: '<path d="m3 3 18 18"/><path d="M10.6 5.1A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.1 4.2M6.6 6.6C3.6 8.5 2 12 2 12s3.5 7 10 7c1.6 0 3-.4 4.3-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
-    trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/>'
+    trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/>',
+    image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.6"/><path d="m21 15-5-5L5 21"/>',
+    upload: '<path d="M12 16V4m0 0L8 8m4-4 4 4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>'
   };
 
   const $ = (id) => document.getElementById(id);
@@ -1260,12 +1280,33 @@
     return hash % 6;
   }
 
-  function makeAvatar(name, adminStyle, size = 'md') {
+  function avatarUrl(userId, version) {
+    return '/api/users/' + encodeURIComponent(userId) + '/avatar?v=' + encodeURIComponent(version);
+  }
+
+  function makeAvatar(name, adminStyle, size = 'md', user = null) {
     const isAdminStyle = adminStyle === true;
     const span = el('span', 'avatar avatar-' + size + (isAdminStyle ? ' admin' : ' t' + avatarTone(name)));
     span.setAttribute('aria-hidden', 'true');
     const chars = Array.from(String(name || '').trim());
-    span.textContent = (chars[0] || '访').toUpperCase();
+    const initial = (chars[0] || '访').toUpperCase();
+    if (user && user.id && user.avatarVersion) {
+      const img = el('img');
+      img.alt = '';
+      img.decoding = 'async';
+      img.loading = 'lazy';
+      img.draggable = false;
+      img.src = avatarUrl(user.id, user.avatarVersion);
+      span.classList.add('has-image');
+      img.addEventListener('error', () => {
+        img.remove();
+        span.classList.remove('has-image');
+        span.textContent = initial;
+      }, { once: true });
+      span.appendChild(img);
+    } else {
+      span.textContent = initial;
+    }
     return span;
   }
 
@@ -1274,7 +1315,7 @@
     wrap.type = 'button';
     wrap.setAttribute('aria-label', '查看 ' + user.displayName + ' 的个人资料');
     wrap.title = '查看 ' + user.displayName + ' 的个人资料';
-    wrap.appendChild(makeAvatar(user.displayName, adminStyle === null ? isModeratorRole(user.role) : adminStyle === true, size));
+    wrap.appendChild(makeAvatar(user.displayName, adminStyle === null ? isModeratorRole(user.role) : adminStyle === true, size, user));
     wrap.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -1343,6 +1384,10 @@
   }
 
   const ISSUE_PAGE_SIZE = 8;
+  const AVATAR_MAX_BYTES = 500 * 1024;
+  const AVATAR_SOURCE_MAX_BYTES = 20 * 1024 * 1024;
+  const AVATAR_SOURCE_MAX_PIXELS = 40000000;
+  const AVATAR_ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
   let currentUser = null;
   let issues = []; // 仅当前页议题，不包含回复
   let forumStats = { total: 0, open: 0, closed: 0, comments: 0, hidden: 0 };
@@ -1366,6 +1411,9 @@
   let searchTimer = null;
   let profileRequestSeq = 0;
   let membersData = { items: [], total: 0, page: 0, pageSize: 8, totalPages: 0, loading: false, error: '', seq: 0 };
+  let avatarNotice = null;
+  let avatarBusy = false;
+  let avatarRequestSeq = 0;
 
   function isAdmin() { return Boolean(currentUser && isModeratorRole(currentUser.role)); }
   function isSiteAdmin() { return Boolean(currentUser && currentUser.role === 'site_admin'); }
@@ -1379,6 +1427,222 @@
     const result = await api('/api/auth/me');
     if (result.ok) currentUser = result.data.user || null;
     return result;
+  }
+
+  /* ============================================================
+   * 头像：浏览器端尺寸/质量自适应压缩 + 原始二进制上传
+   * ============================================================ */
+  function formatAvatarBytes(bytes) {
+    const value = Number(bytes) || 0;
+    if (value >= 1024 * 1024) return (value / (1024 * 1024)).toFixed(2) + ' MB';
+    if (value >= 1024) return (value / 1024).toFixed(value >= 102400 ? 0 : 1) + ' KB';
+    return value + ' B';
+  }
+
+  function avatarTypeLabel(mime) {
+    return { 'image/jpeg': 'JPG', 'image/png': 'PNG', 'image/webp': 'WebP', 'image/gif': 'GIF' }[mime] || '图片';
+  }
+
+  function fillAvatarStatus(node) {
+    if (!node) return;
+    node.className = 'avatar-status' + (avatarNotice && avatarNotice.type ? ' ' + avatarNotice.type : '');
+    node.replaceChildren();
+    if (!avatarNotice) return;
+    if (avatarNotice.type === 'processing') {
+      node.append(el('span', 'spinner'), el('span', '', avatarNotice.text));
+    } else {
+      const iconName = avatarNotice.type === 'error' ? 'alert' : (avatarNotice.type === 'compressed' ? 'image' : 'checkCircle');
+      node.append(makeIcon(iconName, 15), el('span', '', avatarNotice.text));
+    }
+  }
+
+  function updateAvatarPanelState() {
+    fillAvatarStatus($('avatarUploadStatus'));
+    const choose = $('avatarChooseBtn');
+    if (choose) choose.disabled = avatarBusy;
+    const remove = $('avatarRemoveBtn');
+    if (remove) remove.disabled = avatarBusy || !currentUser || !currentUser.avatarVersion;
+  }
+
+  function loadAvatarImage(url) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('图片无法解码，请确认文件完整且为 JPG、PNG、WebP 或 GIF。'));
+      img.src = url;
+    });
+  }
+
+  function canvasToAvatarBlob(canvas, type, quality) {
+    return new Promise((resolve) => {
+      try { canvas.toBlob(resolve, type, quality); } catch (err) { resolve(null); }
+    });
+  }
+
+  async function compressAvatarImage(img) {
+    let supportsWebP = false;
+    try {
+      supportsWebP = document.createElement('canvas').toDataURL('image/webp').startsWith('data:image/webp');
+    } catch (err) { supportsWebP = false; }
+    const preferred = supportsWebP ? 'image/webp' : 'image/jpeg';
+    const naturalWidth = img.naturalWidth;
+    const naturalHeight = img.naturalHeight;
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('当前浏览器不支持图片压缩，请更换现代浏览器后重试。');
+    let side = Math.max(64, Math.min(1024, Math.max(naturalWidth, naturalHeight)));
+    let attempts = 0;
+    while (attempts < 30) {
+      const scale = Math.min(1, side / Math.max(naturalWidth, naturalHeight));
+      canvas.width = Math.max(1, Math.round(naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(naturalHeight * scale));
+      for (const quality of [0.9, 0.82, 0.74, 0.66, 0.58]) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (preferred === 'image/jpeg') {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const blob = await canvasToAvatarBlob(canvas, preferred, quality);
+        attempts++;
+        if (blob && blob.size > 0 && blob.size <= AVATAR_MAX_BYTES) {
+          return { blob, mime: blob.type || preferred, width: canvas.width, height: canvas.height, quality };
+        }
+        if (attempts >= 30) break;
+      }
+      if (side === 64) break;
+      side = Math.max(64, Math.floor(side * 0.82));
+    }
+    throw new Error('这张图片压缩后仍超过 500KB，请换一张内容更简单的图片。');
+  }
+
+  async function prepareAvatar(file) {
+    if (!file) throw new Error('请选择一张图片。');
+    let type = String(file.type || '').toLowerCase();
+    if (type === 'image/jpg') type = 'image/jpeg';
+    if (!AVATAR_ACCEPTED_TYPES.includes(type)) throw new Error('仅支持 JPG、PNG、WebP 或 GIF 图片。');
+    if (file.size <= 0) throw new Error('头像文件为空，请重新选择图片。');
+    if (file.size > AVATAR_SOURCE_MAX_BYTES) throw new Error('原图最大支持 20MB，请先缩小原始图片后再上传。');
+    const objectUrl = URL.createObjectURL(file);
+    let img;
+    try {
+      img = await loadAvatarImage(objectUrl);
+      const width = img.naturalWidth;
+      const height = img.naturalHeight;
+      if (!width || !height) throw new Error('图片尺寸无效，请重新选择图片。');
+      if (width * height > AVATAR_SOURCE_MAX_PIXELS) throw new Error('图片像素尺寸过大，请缩小尺寸后再上传。');
+      if (file.size <= AVATAR_MAX_BYTES) {
+        return {
+          blob: file.type === type ? file : new Blob([file], { type }),
+          mime: type, size: file.size, width, height,
+          compressed: false, originalSize: file.size, originalType: type
+        };
+      }
+      const output = await compressAvatarImage(img);
+      return { ...output, size: output.blob.size, compressed: true, originalSize: file.size, originalType: type };
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  function avatarResultSummary(result) {
+    if (!result.compressed) {
+      return '原图 ' + formatAvatarBytes(result.originalSize) + '，未超过 500KB，无需压缩，已上传为 ' + avatarTypeLabel(result.mime);
+    }
+    let summary = '原图 ' + formatAvatarBytes(result.originalSize) + ' → 已自动压缩至 ' + formatAvatarBytes(result.size) + '（' + result.width + '×' + result.height + '，' + avatarTypeLabel(result.mime) + '）';
+    if (result.originalType === 'image/gif') summary += '；GIF 动图按首帧转为静态头像';
+    return summary;
+  }
+
+  async function apiUploadAvatar(blob, mime) {
+    let response;
+    try {
+      response = await fetch('/api/account/avatar', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Accept': 'application/json', 'Content-Type': mime }, body: blob
+      });
+    } catch (err) {
+      return { ok: false, status: 0, error: '网络连接失败，请检查网络后重试。' };
+    }
+    let data = null;
+    try { data = await response.json(); } catch (err) { data = null; }
+    if (!response.ok) return { ok: false, status: response.status, error: (data && data.error) || '头像上传失败，请稍后重试。' };
+    return { ok: true, status: response.status, data: data || {} };
+  }
+
+  async function handleAvatarFile(file) {
+    if (avatarBusy || !file) return;
+    const seq = ++avatarRequestSeq;
+    avatarBusy = true;
+    avatarNotice = { type: 'processing', text: '正在检查图片；超过 500KB 时会自动压缩…' };
+    updateAvatarPanelState();
+    try {
+      let prepared;
+      try { prepared = await prepareAvatar(file); }
+      catch (err) { throw new Error(err && err.message ? err.message : '图片处理失败，请重新选择图片。'); }
+      if (seq !== avatarRequestSeq) return;
+      avatarNotice = { type: 'processing', text: '图片处理完成，正在上传头像…' };
+      updateAvatarPanelState();
+      const result = await apiUploadAvatar(prepared.blob, prepared.mime);
+      if (seq !== avatarRequestSeq) return;
+      if (!result.ok) {
+        if (result.status === 401) { avatarBusy = false; await sessionExpired(result.error); return; }
+        throw new Error(result.error || '头像上传失败，请稍后重试。');
+      }
+      currentUser = { ...currentUser, avatarVersion: result.data.avatarVersion };
+      avatarNotice = { type: prepared.compressed ? 'compressed' : 'success', text: avatarResultSummary(prepared) + '，头像已更新。' };
+      avatarBusy = false;
+      renderAuthArea();
+      await loadMembers(true);
+      if (parseRoute().view === 'account') renderAccountPage();
+      showToast(prepared.compressed ? '头像已自动压缩并更新' : '头像上传成功', 'success');
+    } catch (err) {
+      if (seq !== avatarRequestSeq) return;
+      avatarBusy = false;
+      avatarNotice = { type: 'error', text: err && err.message ? err.message : '头像处理失败，请重新选择图片。' };
+    } finally {
+      if (seq === avatarRequestSeq) {
+        avatarBusy = false;
+        const input = $('avatarFileInput');
+        if (input) input.value = '';
+        updateAvatarPanelState();
+      }
+    }
+  }
+
+  function askRemoveAvatar() {
+    if (!currentUser || !currentUser.avatarVersion || avatarBusy) return;
+    openConfirmDialog({
+      title: '移除当前头像？',
+      subtitle: '将恢复为昵称首字头像',
+      icon: 'trash', tone: 'red',
+      message: '移除后，你在帖子、回复、成员列表和公开资料中都会恢复为默认首字头像。之后可以随时重新上传。',
+      confirmLabel: '确认移除',
+      confirmClass: 'btn-delete-issue',
+      onConfirm: async () => {
+        if (avatarBusy) return;
+        avatarBusy = true;
+        updateAvatarPanelState();
+        const result = await api('/api/account/avatar', { method: 'DELETE' });
+        avatarBusy = false;
+        if (!result.ok) {
+          avatarNotice = { type: 'error', text: result.error || '移除头像失败，请稍后重试。' };
+          updateAvatarPanelState();
+          showToast(result.error, 'error');
+          if (result.status === 401) await sessionExpired(result.error);
+          return;
+        }
+        currentUser = { ...currentUser, avatarVersion: null };
+        avatarNotice = { type: 'success', text: '头像已移除，已恢复为默认首字头像。' };
+        renderAuthArea();
+        await loadMembers(true);
+        if (parseRoute().view === 'account') renderAccountPage();
+        showToast('头像已移除', 'success');
+      }
+    });
   }
 
   function buildListHash(state = filterState) {
@@ -1683,7 +1947,7 @@
       link.id = 'accountBtn';
       link.href = '#/account';
       link.title = '账号管理';
-      link.appendChild(makeAvatar(currentUser.displayName, isAdmin(), 'sm'));
+      link.appendChild(makeAvatar(currentUser.displayName, isAdmin(), 'sm', currentUser));
       link.appendChild(el('span', 'account-name', currentUser.displayName));
       if (isAdmin()) link.appendChild(makeRoleBadge(currentUser.role));
       link.appendChild(makeIcon('chevronDown', 15));
@@ -2063,7 +2327,7 @@
       row.type = 'button';
       row.title = '查看 ' + member.displayName + ' 的个人资料';
       row.setAttribute('aria-label', '查看 ' + member.displayName + ' 的个人资料');
-      row.appendChild(makeAvatar(member.displayName, isModeratorRole(member.role), 'md'));
+      row.appendChild(makeAvatar(member.displayName, isModeratorRole(member.role), 'md', member));
       const info = el('span', 'member-info');
       const nameLine = el('span', 'member-name-line');
       nameLine.appendChild(el('span', 'member-name', member.displayName));
@@ -2390,7 +2654,7 @@
 
   function buildIdentity(user, line, note, size = 'md') {
     const identity = el('div', 'composer-identity');
-    identity.appendChild(makeAvatar(user.displayName, isModeratorRole(user.role), size));
+    identity.appendChild(makeAvatar(user.displayName, isModeratorRole(user.role), size, user));
     const copy = el('div');
     const nameLine = el('div', 'identity-line');
     nameLine.appendChild(el('strong', '', user.displayName));
@@ -2788,7 +3052,7 @@
     $('issueTitleCount').textContent = '0 / ' + LIMITS.title;
     $('issueBodyCount').textContent = '0 / ' + LIMITS.body;
     const identity = $('newIssueIdentity');
-    identity.replaceChildren(makeAvatar(currentUser.displayName, isAdmin(), 'md'));
+    identity.replaceChildren(makeAvatar(currentUser.displayName, isAdmin(), 'md', currentUser));
     const copy = el('div');
     const line = el('div', 'identity-line');
     line.appendChild(el('strong', '', currentUser.displayName));
@@ -2927,7 +3191,7 @@
     const cover = el('div', 'public-profile-cover');
     const head = el('div', 'public-profile-head');
     const avatarWrap = el('div', 'public-avatar');
-    avatarWrap.appendChild(makeAvatar(profile.displayName, isModeratorRole(profile.role), 'lg'));
+    avatarWrap.appendChild(makeAvatar(profile.displayName, isModeratorRole(profile.role), 'lg', profile));
     const identity = el('div', 'public-identity');
     const name = el('h2', '', profile.displayName);
     name.id = 'profileDialogTitle';
@@ -3230,6 +3494,8 @@
 
   async function finishAuth(user, isNew) {
     currentUser = user;
+    avatarNotice = null;
+    avatarBusy = false;
     renderAuthArea();
     loadMembers(true);
     const params = accountParams();
@@ -3260,11 +3526,56 @@
     renderAccountPage();
   }
 
+  function buildAvatarPanel() {
+    const panel = el('section', 'account-panel avatar-panel');
+    panel.setAttribute('aria-label', '个人头像');
+    const head = el('div', 'account-panel-head');
+    const icon = el('span', 'account-panel-icon'); icon.appendChild(makeIcon('image', 19));
+    const copy = el('div');
+    copy.append(el('h2', '', '个人头像'), el('p', '', '选择一张图片作为账号头像；超过 500KB 会自动压缩后再上传。'));
+    head.append(icon, copy);
+    panel.appendChild(head);
+    const editor = el('div', 'avatar-editor');
+    const preview = el('div', 'avatar-editor-preview');
+    preview.appendChild(makeAvatar(currentUser.displayName, isAdmin(), 'lg', currentUser));
+    const main = el('div', 'avatar-editor-main');
+    const actions = el('div', 'avatar-editor-actions');
+    const input = el('input', 'avatar-file-input');
+    input.id = 'avatarFileInput'; input.type = 'file';
+    input.accept = 'image/jpeg,image/png,image/webp,image/gif';
+    input.hidden = true;
+    input.addEventListener('change', () => {
+      const file = input.files && input.files[0];
+      if (file) handleAvatarFile(file);
+    });
+    const choose = el('button', 'btn btn-primary btn-sm');
+    choose.type = 'button'; choose.id = 'avatarChooseBtn';
+    choose.append(makeIcon('upload', 15), document.createTextNode(currentUser.avatarVersion ? '更换头像' : '上传头像'));
+    choose.addEventListener('click', () => { if (!avatarBusy) input.click(); });
+    const remove = el('button', 'btn btn-secondary btn-sm');
+    remove.type = 'button'; remove.id = 'avatarRemoveBtn';
+    remove.hidden = !currentUser.avatarVersion;
+    remove.disabled = avatarBusy || !currentUser.avatarVersion;
+    choose.disabled = avatarBusy;
+    remove.append(makeIcon('trash', 15), document.createTextNode('移除头像'));
+    remove.addEventListener('click', askRemoveAvatar);
+    actions.append(input, choose, remove);
+    const help = el('p', 'avatar-help', '支持 JPG、PNG、WebP、GIF，处理后的头像最大 500KB。超限图片会在浏览器内自动降低画质或尺寸后上传；GIF 动图超限时按首帧转为静态头像。原图最大支持 20MB。');
+    const status = el('div', 'avatar-status');
+    status.id = 'avatarUploadStatus'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
+    fillAvatarStatus(status);
+    main.append(actions, help, status);
+    editor.append(preview, main);
+    panel.appendChild(editor);
+    updateAvatarPanelState();
+    return panel;
+  }
+
   function buildProfileCard() {
     const card = el('section', 'profile-card');
     card.setAttribute('aria-label', '账号资料');
     const avatarWrap = el('div', 'profile-avatar');
-    avatarWrap.appendChild(makeAvatar(currentUser.displayName, isAdmin(), 'lg'));
+    avatarWrap.appendChild(makeAvatar(currentUser.displayName, isAdmin(), 'lg', currentUser));
     card.appendChild(avatarWrap);
     const name = el('h2', 'profile-name', currentUser.displayName);
     if (isAdmin()) name.appendChild(makeRoleBadge(currentUser.role));
@@ -3303,6 +3614,7 @@
 
   function buildAccountSettings() {
     const stack = el('div', 'settings-stack');
+    stack.appendChild(buildAvatarPanel());
 
     // 个人资料
     const profilePanel = el('section', 'account-panel');
@@ -3429,6 +3741,9 @@
   async function performLogout() {
     const result = await api('/api/auth/logout', { method: 'POST' });
     currentUser = null;
+    avatarNotice = null;
+    avatarBusy = false;
+    avatarRequestSeq++;
     renderAuthArea();
     showToast(result.ok ? '已退出登录' : (result.error || '退出失败，请稍后重试。'), result.ok ? 'success' : 'error');
     if (parseRoute().view === 'account') renderAccountPage();
