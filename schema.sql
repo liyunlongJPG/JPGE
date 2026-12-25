@@ -44,6 +44,27 @@ CREATE TABLE IF NOT EXISTS user_avatars (
   updated_at INTEGER NOT NULL
 );
 
+-- 头像对象存储元数据：R2 存图片字节，D1 只存索引与版本信息。
+-- 旧的 user_avatars BLOB 表保留用于迁移/降级回退，正常读写不再把图片放进 D1。
+CREATE TABLE IF NOT EXISTS avatar_objects (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  object_key TEXT NOT NULL UNIQUE,
+  mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg', 'image/png', 'image/webp', 'image/gif')),
+  size_bytes INTEGER NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 512000),
+  updated_at INTEGER NOT NULL
+);
+
+-- R2 免费额度护栏：应用侧只使用免费额度的 80%，达到预算后主动拒绝新增操作。
+-- 存储预算 8 GiB（低于 10 GB 免费层）；Class A 80 万次/月；Class B 800 万次/月。
+CREATE TABLE IF NOT EXISTS avatar_r2_usage (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  storage_bytes INTEGER NOT NULL DEFAULT 0 CHECK (storage_bytes >= 0),
+  period TEXT NOT NULL DEFAULT '',
+  class_a INTEGER NOT NULL DEFAULT 0 CHECK (class_a >= 0),
+  class_b INTEGER NOT NULL DEFAULT 0 CHECK (class_b >= 0)
+);
+INSERT OR IGNORE INTO avatar_r2_usage (id, storage_bytes, period, class_a, class_b) VALUES (1, 0, '', 0, 0);
+
 CREATE TABLE IF NOT EXISTS issues (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   title TEXT NOT NULL,
