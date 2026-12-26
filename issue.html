@@ -892,7 +892,7 @@
     .toast.success svg { color: #5eead4; }
     .toast.error svg { color: #fda4af; }
 
-    /* ---------- 资源列表 ---------- */
+    /* ---------- 蓝图列表 ---------- */
     .resource-view { padding: 30px 0 52px; }
     .resource-shell { background: var(--surface); border: 1px solid var(--line); border-radius: 25px; box-shadow: var(--shadow-sm); overflow: hidden; }
     .resource-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 23px 25px; border-bottom: 1px solid var(--line); }
@@ -1197,12 +1197,12 @@
       <div class="container" id="detailMount"></div>
     </div>
 
-    <!-- ==================== 资源列表 ==================== -->
+    <!-- ==================== 蓝图列表 ==================== -->
     <div id="resourceListView" class="resource-view" hidden>
       <div class="container">
         <section class="resource-shell" aria-labelledby="resourceListTitle">
           <div class="resource-head">
-            <h1 id="resourceListTitle">资源列表</h1>
+            <h1 id="resourceListTitle">蓝图列表</h1>
             <button type="button" class="btn btn-primary btn-sm" id="resourceUploadBtn"><span data-icon="upload" data-size="16"></span>上传</button>
           </div>
           <div id="resourceListMount"></div>
@@ -1296,7 +1296,7 @@
           <input id="resourceFileInput" type="file" accept=".vehicle" hidden>
           <div class="resource-pick-row">
             <button type="button" class="btn btn-secondary btn-sm" id="resourceChooseFileBtn"><span data-icon="upload" data-size="15"></span>选择文件</button>
-            <span class="resource-pick-info" id="resourceFileInfo">.vehicle，最大10MB</span>
+            <span class="resource-pick-info" id="resourceFileInfo">.vehicle，最大40MB</span>
           </div>
         </div>
         <div class="field resource-drop-zone" id="resourceImagesField" title="拖拽上传">
@@ -1604,7 +1604,7 @@
 
   const ISSUE_PAGE_SIZE = 8;
   const AVATAR_MAX_BYTES = 150 * 1024;
-  const RESOURCE_MAX_FILE_BYTES = 10 * 1024 * 1024;
+  const RESOURCE_MAX_FILE_BYTES = 40 * 1024 * 1024;
   const RESOURCE_MAX_IMAGE_TOTAL_BYTES = 5 * 1024 * 1024;
   const RESOURCE_MAX_IMAGE_COUNT = 50;
   const RESOURCE_TITLE_MAX = 20;
@@ -1882,7 +1882,7 @@
   }
 
   /* ============================================================
-   * 资源列表：上传、列表、详情
+   * 蓝图列表：上传、列表、详情
    * ============================================================ */
   function resourceListUrl(page = 1) {
     return page > 1 ? '#/resources?page=' + page : '#/resources';
@@ -1891,7 +1891,7 @@
   function resourceBackLink() {
     const back = el('a', 'back-link');
     back.href = '#/resources';
-    back.append(makeIcon('arrowLeft', 16), document.createTextNode('返回资源列表'));
+    back.append(makeIcon('arrowLeft', 16), document.createTextNode('返回蓝图列表'));
     return back;
   }
 
@@ -1923,7 +1923,7 @@
   function renderResourcePagination() {
     if (resourceState.loading || resourceState.error || resourceState.totalPages <= 1) return null;
     const nav = el('nav', 'pagination');
-    nav.setAttribute('aria-label', '资源列表分页');
+    nav.setAttribute('aria-label', '蓝图列表分页');
     const summary = el('div', 'pagination-summary');
     summary.append(document.createTextNode('第 '), el('strong', '', String(resourceState.page)), document.createTextNode(' / ' + resourceState.totalPages + ' 页 · 共 '), el('strong', '', String(resourceState.total)), document.createTextNode(' 项'));
     const controls = el('div', 'pagination-controls');
@@ -2098,7 +2098,7 @@
     const fileInfo = $('resourceFileInfo'); const imagesInfo = $('resourceImagesInfo');
     const file = fileInput && fileInput.files && fileInput.files[0];
     if (fileInfo) {
-      fileInfo.textContent = file ? file.name + ' · ' + formatAvatarBytes(file.size) : '.vehicle，最大10MB';
+      fileInfo.textContent = file ? file.name + ' · ' + formatAvatarBytes(file.size) : '.vehicle，最大40MB';
       fileInfo.classList.toggle('ready', Boolean(file));
     }
     const images = resourceImageFiles;
@@ -2241,7 +2241,7 @@
     if (!file) return '请选择文件。';
     if (file.name.length <= 8 || !file.name.toLowerCase().endsWith('.vehicle')) return '仅支持 .vehicle 文件。';
     if (file.size <= 0) return '文件不能为空。';
-    if (file.size > RESOURCE_MAX_FILE_BYTES) return '文件不能超过 10MB。';
+    if (file.size > RESOURCE_MAX_FILE_BYTES) return '文件不能超过 40MB。';
     if (images.length > RESOURCE_MAX_IMAGE_COUNT) return '最多上传 ' + RESOURCE_MAX_IMAGE_COUNT + ' 张图片。';
     let total = 0;
     for (const image of images) {
@@ -2502,7 +2502,7 @@
       currentIssueId = null;
       currentResource = null;
       currentResourceId = null;
-      document.title = '资源列表 · issue提交区';
+      document.title = '蓝图列表 · issue提交区';
       syncNav();
       window.scrollTo({ top: 0, behavior: 'auto' });
       loadResources(route.page);
