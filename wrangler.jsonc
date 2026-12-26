@@ -26,6 +26,10 @@
     {
       "binding": "AVATARS",
       "bucket_name": "jpge-avatars"
+    },
+    {
+      "binding": "RESOURCES",
+      "bucket_name": "jpge-resources"
     }
   ]
 }
