@@ -174,6 +174,10 @@
     .header-admin.is-admin { background: var(--open-soft); border-color: transparent; color: var(--open-ink); }
     .header-admin.is-admin:hover { border-color: var(--open); color: var(--open-ink); }
     .header-admin svg { width: 17px; height: 17px; }
+    .header-resource { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink-soft); box-shadow: var(--shadow-sm); font-size: 13px; font-weight: 700; line-height: 1; text-decoration: none; white-space: nowrap; transition: background .16s ease, border-color .16s ease, color .16s ease, transform .16s ease, box-shadow .16s ease; }
+    .header-resource:hover { border-color: var(--brand); color: var(--brand-ink); transform: translateY(-1px); }
+    .header-resource.active { border-color: transparent; background: var(--brand); color: #fff; box-shadow: 0 8px 20px rgba(49, 87, 246, .24); }
+    .header-resource svg { width: 16px; height: 16px; }
     .toolbox-quick { display: none; }
 .nav-link .nav-icon { width: 15px; height: 15px; }
     .nav-toolbox { margin-left: 6px; }
@@ -923,6 +927,7 @@
     .resource-no-image { display: flex; align-items: center; gap: 8px; padding: 22px 27px 0; color: var(--faint); font-size: 13px; }
     .resource-file-box { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin: 23px 27px 27px; padding: 15px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface-soft); }
     .resource-file-info { display: flex; align-items: center; gap: 11px; min-width: 0; }
+    .resource-file-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; flex-shrink: 0; }
     .resource-file-icon { width: 39px; height: 39px; display: grid; place-items: center; flex-shrink: 0; border-radius: 12px; background: var(--brand-soft); color: var(--brand-ink); }
     .resource-file-text { display: flex; flex-direction: column; min-width: 0; }
     .resource-file-text strong { color: var(--ink); font-size: 14px; font-weight: 700; line-height: 1.45; overflow-wrap: anywhere; }
@@ -930,6 +935,16 @@
     .resource-pick-row { display: flex; align-items: center; flex-wrap: wrap; gap: 9px 11px; }
     .resource-pick-info { color: var(--faint); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
     .resource-pick-info.ready { color: var(--ink-soft); }
+    .resource-pick-info.over { color: var(--danger); font-weight: 650; }
+    .resource-image-previews { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; overflow-x: auto; padding: 2px; flex: 1 1 120px; }
+    .resource-image-previews[hidden] { display: none; }
+    .resource-preview { position: relative; flex: 0 0 58px; width: 58px; height: 58px; display: grid; place-items: center; overflow: hidden; border: 1px solid var(--line); border-radius: 11px; background: var(--surface-soft); color: var(--muted); }
+    .resource-preview img { width: 100%; height: 100%; display: block; object-fit: cover; }
+    .resource-preview-remove { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; display: grid; place-items: center; padding: 0; border: 1px solid rgba(255, 255, 255, .28); border-radius: 50%; background: rgba(15, 23, 42, .78); color: #fff; transition: background .16s ease, transform .16s ease; }
+    .resource-preview-remove:hover { background: rgba(15, 23, 42, .96); transform: scale(1.06); }
+    .resource-preview-remove svg { width: 12px; height: 12px; }
+    .resource-drop-zone { border-radius: 13px; outline: 1px dashed transparent; outline-offset: 6px; transition: outline-color .16s ease, background-color .16s ease; }
+    .resource-drop-zone.dragover { outline-color: var(--brand); background: var(--brand-soft); }
 
     /* ---------- Responsive ---------- */
     @media (max-width: 980px) {
@@ -1063,17 +1078,14 @@
       .header-actions { gap: 3px; }
     }
     @media (max-width: 880px) {
-      .main-nav { display: flex; align-self: auto; gap: 0; margin-left: 0; flex-shrink: 0; }
-      .main-nav .nav-link:not(.nav-resource) { display: none; }
-      .main-nav .nav-resource { padding: 0 7px; font-size: 13px; white-space: nowrap; }
-      .main-nav .nav-resource.active::after { left: 7px; right: 7px; }
       .resource-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     @media (max-width: 640px) {
       .header-inner { gap: 2px; }
       .header-actions { gap: 0; }
       .brand { gap: 5px; }
-      .main-nav .nav-resource { padding: 0 4px; font-size: 12.5px; }
+      .header-resource { height: 37px; gap: 5px; padding: 0 9px; font-size: 12.5px; }
+      .header-resource svg { width: 15px; height: 15px; }
       .resource-view { padding: 17px 0 36px; }
       .resource-shell, .resource-article { border-radius: 21px; }
       .resource-head { padding: 19px 18px; }
@@ -1082,11 +1094,11 @@
       .resource-article-head { padding: 21px 19px 19px; }
       .resource-gallery { grid-template-columns: minmax(0, 1fr); padding: 18px 19px 0; }
       .resource-no-image { padding: 18px 19px 0; }
-      .resource-file-box { margin: 18px 19px 21px; padding: 13px; align-items: flex-start; }
+      .resource-file-box { margin: 18px 19px 21px; padding: 13px; align-items: flex-start; flex-wrap: wrap; }
       .resource-file-box .btn { flex-shrink: 0; }
       .resource-detail-topbar { margin-bottom: 11px; }
     }
-    @media (max-width: 380px) {
+    @media (max-width: 480px) {
       .brand-word.site-name { display: none; }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -1113,11 +1125,11 @@
         <a class="nav-link" href="#/" data-nav="all">全部议题</a>
         <a class="nav-link" href="#/?filter=open" data-nav="open">开放中 <span class="nav-count" id="navOpenCount">0</span></a>
         <a class="nav-link" href="#/?filter=closed" data-nav="closed">已关闭 <span class="nav-count" id="navClosedCount">0</span></a>
-        <a class="nav-link nav-resource" href="#/resources" data-nav="resources">资源列表</a>
         <a class="nav-link nav-toolbox" href="#/toolbox" data-nav="toolbox"><span data-icon="flask" data-size="15"></span>网站测试</a>
       </nav>
       <div class="header-spacer"></div>
       <div class="header-actions">
+        <a class="header-resource" id="resourceNav" href="#/resources"><span data-icon="hardDrive" data-size="16"></span>资源列表</a>
         <button type="button" class="icon-btn toolbox-quick" id="toolboxQuick" aria-label="打开网站测试面板" title="网站测试面板">
           <span data-icon="flask" data-size="19"></span>
         </button>
@@ -1279,7 +1291,7 @@
           <textarea class="field-textarea" id="resourceDescription" name="description" rows="3" maxlength="100"></textarea>
           <div class="field-meta"><span></span><span id="resourceDescriptionCount">0 / 100</span></div>
         </div>
-        <div class="field">
+        <div class="field resource-drop-zone" id="resourceFileField" title="拖拽上传">
           <span class="field-label">文件</span>
           <input id="resourceFileInput" type="file" accept=".vehicle" hidden>
           <div class="resource-pick-row">
@@ -1287,12 +1299,13 @@
             <span class="resource-pick-info" id="resourceFileInfo">.vehicle，最大10MB</span>
           </div>
         </div>
-        <div class="field">
+        <div class="field resource-drop-zone" id="resourceImagesField" title="拖拽上传">
           <span class="field-label">图片</span>
           <input id="resourceImagesInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden>
           <div class="resource-pick-row">
             <button type="button" class="btn btn-secondary btn-sm" id="resourceChooseImagesBtn"><span data-icon="image" data-size="15"></span>选择图片</button>
-            <span class="resource-pick-info" id="resourceImagesInfo">总共不超过2MB</span>
+            <span class="resource-pick-info" id="resourceImagesInfo">总共不超过5MB</span>
+            <div class="resource-image-previews" id="resourceImagePreviews" aria-live="polite" hidden></div>
           </div>
         </div>
         <div class="modal-footer">
@@ -1592,7 +1605,7 @@
   const ISSUE_PAGE_SIZE = 8;
   const AVATAR_MAX_BYTES = 150 * 1024;
   const RESOURCE_MAX_FILE_BYTES = 10 * 1024 * 1024;
-  const RESOURCE_MAX_IMAGE_TOTAL_BYTES = 2 * 1024 * 1024;
+  const RESOURCE_MAX_IMAGE_TOTAL_BYTES = 5 * 1024 * 1024;
   const RESOURCE_MAX_IMAGE_COUNT = 50;
   const RESOURCE_TITLE_MAX = 20;
   const RESOURCE_DESCRIPTION_MAX = 100;
@@ -1634,6 +1647,9 @@
   let currentResource = null;
   let currentResourceId = null;
   let resourceUploading = false;
+  let resourceDeleting = false;
+  let resourceImageFiles = [];
+  let resourcePreviewUrls = [];
 
   function isAdmin() { return Boolean(currentUser && isModeratorRole(currentUser.role)); }
   function isSiteAdmin() { return Boolean(currentUser && currentUser.role === 'site_admin'); }
@@ -2023,8 +2039,44 @@
     const text = el('div', 'resource-file-text'); text.append(el('strong', '', resource.fileName), el('span', '', formatAvatarBytes(resource.fileSize)));
     info.append(icon, text);
     const download = el('a', 'btn btn-primary btn-sm'); download.href = resource.fileUrl; download.setAttribute('download', resource.fileName); download.append(makeIcon('arrowDown', 16), document.createTextNode('下载'));
-    fileBox.append(info, download); article.appendChild(fileBox);
+    const actions = el('div', 'resource-file-actions'); actions.appendChild(download);
+    if (currentUser && (Number(currentUser.id) === Number(resource.author.id) || isAdmin())) {
+      const remove = el('button', 'btn btn-delete-issue btn-sm'); remove.type = 'button'; remove.id = 'resourceDeleteBtn'; remove.title = '删除资源';
+      remove.append(makeIcon('trash', 15), document.createTextNode('删除'));
+      remove.addEventListener('click', () => askDeleteResource(resource));
+      actions.appendChild(remove);
+    }
+    fileBox.append(info, actions); article.appendChild(fileBox);
     mount.replaceChildren(topbar, article);
+  }
+
+  function askDeleteResource(resource) {
+    if (!currentUser || resourceDeleting) return;
+    if (Number(currentUser.id) !== Number(resource.author.id) && !isAdmin()) { showToast('没有权限删除这个资源。', 'error'); return; }
+    openConfirmDialog({
+      title: '删除资源 #' + resource.id + '？',
+      subtitle: '删除后无法恢复',
+      icon: 'trash', tone: 'red',
+      message: '将同时删除《' + resource.title + '》的文件和全部图片。',
+      confirmLabel: '删除',
+      confirmClass: 'btn-delete-issue',
+      onConfirm: async () => {
+        if (resourceDeleting) return;
+        resourceDeleting = true;
+        const result = await api('/api/resources/' + resource.id, { method: 'DELETE' });
+        resourceDeleting = false;
+        if (!result.ok) {
+          showToast(result.error || '删除失败，请稍后重试。', 'error');
+          await handleAuthFailure(result);
+          return;
+        }
+        currentResource = null;
+        currentResourceId = null;
+        resourceDetailRequestSeq++;
+        showToast('已删除', 'success');
+        if (location.hash === '#/resources') handleRoute(); else location.hash = '#/resources';
+      }
+    });
   }
 
   async function loadResourceDetail(resourceId) {
@@ -2042,24 +2094,130 @@
   }
 
   function updateResourcePickLabels() {
-    const fileInput = $('resourceFileInput'); const imagesInput = $('resourceImagesInput');
+    const fileInput = $('resourceFileInput');
     const fileInfo = $('resourceFileInfo'); const imagesInfo = $('resourceImagesInfo');
     const file = fileInput && fileInput.files && fileInput.files[0];
     if (fileInfo) {
       fileInfo.textContent = file ? file.name + ' · ' + formatAvatarBytes(file.size) : '.vehicle，最大10MB';
       fileInfo.classList.toggle('ready', Boolean(file));
     }
-    const images = imagesInput && imagesInput.files ? Array.from(imagesInput.files) : [];
+    const images = resourceImageFiles;
     if (imagesInfo) {
       const total = images.reduce((sum, item) => sum + item.size, 0);
-      imagesInfo.textContent = images.length ? images.length + ' · ' + formatAvatarBytes(total) : '总共不超过2MB';
+      imagesInfo.textContent = images.length ? images.length + ' · ' + formatAvatarBytes(total) : '总共不超过5MB';
       imagesInfo.classList.toggle('ready', images.length > 0);
+      imagesInfo.classList.toggle('over', images.length > 0 && total > RESOURCE_MAX_IMAGE_TOTAL_BYTES);
     }
+  }
+
+  function revokeResourcePreviewUrls() {
+    resourcePreviewUrls.forEach((url) => { if (url) { try { URL.revokeObjectURL(url); } catch (err) { /* ignore */ } } });
+    resourcePreviewUrls = [];
+  }
+
+  function renderResourceImagePreviews() {
+    const mount = $('resourceImagePreviews');
+    if (!mount) return;
+    mount.replaceChildren();
+    if (!resourceImageFiles.length) { mount.hidden = true; return; }
+    mount.hidden = false;
+    resourceImageFiles.forEach((file, index) => {
+      const item = el('div', 'resource-preview');
+      const url = resourcePreviewUrls[index];
+      if (url) {
+        const img = el('img'); img.src = url; img.alt = file.name || ''; img.decoding = 'async';
+        img.addEventListener('error', () => { item.replaceChildren(makeIcon('image', 20)); item.appendChild(makeRemoveButton()); });
+        item.appendChild(img);
+      } else {
+        item.appendChild(makeIcon('image', 20));
+      }
+      function makeRemoveButton() {
+        const button = el('button', 'resource-preview-remove'); button.type = 'button'; button.title = '移除'; button.setAttribute('aria-label', '移除');
+        button.append(makeIcon('x', 12));
+        button.addEventListener('click', () => {
+          if (resourceUploading) return;
+          resourceImageFiles.splice(index, 1);
+          setResourceImageFiles(resourceImageFiles, true);
+          if (!$('resourceUploadError').hidden) showFormError($('resourceUploadError'), '');
+        });
+        return button;
+      }
+      item.appendChild(makeRemoveButton());
+      mount.appendChild(item);
+    });
+  }
+
+  function setResourceImageFiles(files, syncInput) {
+    resourceImageFiles = Array.from(files || []);
+    if (syncInput) {
+      const input = $('resourceImagesInput');
+      if (input) {
+        try {
+          const transfer = new DataTransfer();
+          resourceImageFiles.forEach((file) => transfer.items.add(file));
+          input.files = transfer.files;
+        } catch (err) { /* submit uses resourceImageFiles directly */ }
+      }
+    }
+    revokeResourcePreviewUrls();
+    resourcePreviewUrls = resourceImageFiles.map((file) => {
+      const type = String(file.type || '').toLowerCase();
+      const imageLike = type.startsWith('image/') || /\.(jpe?g|png|webp|gif)$/i.test(String(file.name || ''));
+      if (!imageLike) return null;
+      try { return URL.createObjectURL(file); } catch (err) { return null; }
+    });
+    renderResourceImagePreviews();
+    updateResourcePickLabels();
+  }
+
+  function handleResourceDrop(files, kind) {
+    const list = Array.from(files || []);
+    if (!list.length || resourceUploading) return;
+    const error = $('resourceUploadError'); if (error && !error.hidden) showFormError(error, '');
+    const fileInput = $('resourceFileInput');
+    const setFile = (file) => {
+      if (!file || !fileInput) return;
+      try {
+        const transfer = new DataTransfer(); transfer.items.add(file); fileInput.files = transfer.files;
+      } catch (err) { /* ignore */ }
+      updateResourcePickLabels();
+    };
+    if (kind === 'file') { setFile(list[0]); return; }
+    if (kind === 'images') { setResourceImageFiles(resourceImageFiles.concat(list), true); return; }
+    const vehicleIndex = list.findIndex((file) => file.name.length > 8 && file.name.toLowerCase().endsWith('.vehicle'));
+    if (vehicleIndex !== -1) setFile(list[vehicleIndex]);
+    const rest = list.filter((file, index) => index !== vehicleIndex);
+    if (rest.length) setResourceImageFiles(resourceImageFiles.concat(rest), true);
+  }
+
+  function bindResourceDropZone(id, kind) {
+    const zone = $(id);
+    if (!zone) return;
+    const hasFiles = (event) => Boolean(event.dataTransfer && Array.from(event.dataTransfer.types || []).includes('Files'));
+    zone.addEventListener('dragenter', (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault(); event.stopPropagation(); zone.classList.add('dragover');
+    });
+    zone.addEventListener('dragover', (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'copy'; zone.classList.add('dragover');
+    });
+    zone.addEventListener('dragleave', (event) => {
+      if (!zone.contains(event.relatedTarget)) zone.classList.remove('dragover');
+    });
+    zone.addEventListener('drop', (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault(); event.stopPropagation(); zone.classList.remove('dragover');
+      handleResourceDrop(event.dataTransfer.files, kind);
+    });
   }
 
   function resetResourceUploadForm() {
     const form = $('resourceUploadForm');
     if (form) form.reset();
+    resourceImageFiles = [];
+    revokeResourcePreviewUrls();
+    renderResourceImagePreviews();
     const error = $('resourceUploadError'); if (error) showFormError(error, '');
     const titleCount = $('resourceTitleCount'); if (titleCount) titleCount.textContent = '0 / ' + RESOURCE_TITLE_MAX;
     const descriptionCount = $('resourceDescriptionCount'); if (descriptionCount) descriptionCount.textContent = '0 / ' + RESOURCE_DESCRIPTION_MAX;
@@ -2090,7 +2248,7 @@
       const type = String(image.type || '').toLowerCase().replace(/^image\/jpg$/, 'image/jpeg');
       if (image.size <= 0 || (type && !RESOURCE_IMAGE_TYPES.includes(type))) return '仅支持 JPG、PNG、WebP 或 GIF 图片。';
       total += image.size;
-      if (total > RESOURCE_MAX_IMAGE_TOTAL_BYTES) return '图片总共不能超过 2MB。';
+      if (total > RESOURCE_MAX_IMAGE_TOTAL_BYTES) return '图片总共不能超过 5MB。';
     }
     return '';
   }
@@ -2102,7 +2260,7 @@
     const title = $('resourceTitle').value.replace(/\s+/g, ' ').trim();
     const description = $('resourceDescription').value.replace(/\r\n/g, '\n').trim();
     const file = $('resourceFileInput').files && $('resourceFileInput').files[0];
-    const images = $('resourceImagesInput').files ? Array.from($('resourceImagesInput').files) : [];
+    const images = resourceImageFiles.slice();
     showFormError(error, '');
     const invalid = validateResourceUpload(title, description, file, images);
     if (invalid) { showFormError(error, invalid); shakeNode(form); return; }
@@ -2314,10 +2472,15 @@
     const onToolbox = !$('toolboxView').hidden;
     const onResources = !$('resourceListView').hidden || !$('resourceDetailView').hidden;
     document.querySelectorAll('.nav-link').forEach((link) => {
-      const active = link.dataset.nav === 'toolbox' ? onToolbox : (link.dataset.nav === 'resources' ? onResources : (onList && link.dataset.nav === filterState.filter));
+      const active = link.dataset.nav === 'toolbox' ? onToolbox : (onList && link.dataset.nav === filterState.filter);
       link.classList.toggle('active', active);
       if (active) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
     });
+    const resourceNav = $('resourceNav');
+    if (resourceNav) {
+      resourceNav.classList.toggle('active', onResources);
+      if (onResources) resourceNav.setAttribute('aria-current', 'page'); else resourceNav.removeAttribute('aria-current');
+    }
   }
 
   function showOnly(viewId) {
@@ -4429,10 +4592,20 @@
     $('resourceChooseFileBtn').addEventListener('click', () => $('resourceFileInput').click());
     $('resourceChooseImagesBtn').addEventListener('click', () => $('resourceImagesInput').click());
     $('resourceFileInput').addEventListener('change', () => { if (!$('resourceUploadError').hidden) showFormError($('resourceUploadError'), ''); updateResourcePickLabels(); });
-    $('resourceImagesInput').addEventListener('change', () => { if (!$('resourceUploadError').hidden) showFormError($('resourceUploadError'), ''); updateResourcePickLabels(); });
+    $('resourceImagesInput').addEventListener('change', (event) => { if (!$('resourceUploadError').hidden) showFormError($('resourceUploadError'), ''); setResourceImageFiles(Array.from(event.target.files || []), false); });
     $('resourceTitle').addEventListener('input', (event) => { $('resourceTitleCount').textContent = event.target.value.length + ' / ' + RESOURCE_TITLE_MAX; if (!$('resourceUploadError').hidden) showFormError($('resourceUploadError'), ''); });
     $('resourceDescription').addEventListener('input', (event) => { $('resourceDescriptionCount').textContent = event.target.value.length + ' / ' + RESOURCE_DESCRIPTION_MAX; if (!$('resourceUploadError').hidden) showFormError($('resourceUploadError'), ''); });
     $('resourceUploadForm').addEventListener('submit', submitResourceUpload);
+    bindResourceDropZone('resourceFileField', 'file');
+    bindResourceDropZone('resourceImagesField', 'images');
+    $('resourceUploadForm').addEventListener('dragover', (event) => {
+      if (!event.dataTransfer || !Array.from(event.dataTransfer.types || []).includes('Files')) return;
+      event.preventDefault(); event.dataTransfer.dropEffect = 'copy';
+    });
+    $('resourceUploadForm').addEventListener('drop', (event) => {
+      if (!event.dataTransfer || !Array.from(event.dataTransfer.types || []).includes('Files')) return;
+      event.preventDefault(); handleResourceDrop(event.dataTransfer.files, '');
+    });
     $('resourceUploadDialog').addEventListener('close', resetResourceUploadForm);
     document.querySelectorAll('.filter-btn').forEach((btn) => btn.addEventListener('click', () => setFilter(btn.dataset.filter)));
     $('searchInput').addEventListener('input', (event) => {
