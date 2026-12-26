@@ -2,7 +2,7 @@
 
 站点展示名称为 **issue提交区**（项目与 Cloudflare 资源标识仍为 `JPGE` / `jpge`）。
 
-一个部署在 Cloudflare Workers 上的论坛，使用 D1（SQLite）存储账号、帖子、回复与头像元数据，使用 Cloudflare R2 存储头像图片，支持邮箱注册登录、议题、留言与多级回复、成员公开资料和管理员权限控制。
+一个部署在 Cloudflare Workers 上的论坛，使用 D1（SQLite）存储账号、帖子、回复、头像与资源元数据，使用 Cloudflare R2 存储头像、资源和图片，支持邮箱注册登录、议题、留言与多级回复、资源列表、成员公开资料和管理员权限控制。
 
 线上地址：<https://jpgelcga.xyz/>
 
@@ -20,11 +20,11 @@ Cloudflare D1 数据库（jpge-forum）
                               Resend（发信域名 jpgelcga.xyz）
 ```
 
-- `index.html`：论坛前端（服务端分页列表、按议题异步加载回复、侧栏注册成员列表、全站自定义头像）、独立账号管理页（`#/account`，含头像上传/移除与浏览器端自动压缩）及保留的「网站测试」功能。
+- `index.html`：论坛前端（服务端分页列表、按议题异步加载回复、侧栏注册成员列表、全站自定义头像、资源列表与资源详情/上传）、独立账号管理页（`#/account`，含头像上传/移除与浏览器端自动压缩）及保留的「网站测试」功能。
 - 「网站测试」保留功能自检、交互测试和设备信息，从顶部导航或移动端烧瓶图标进入；旧版本地「最简论坛」已移除，侧栏不再显示测试入口卡片。
-- `src/worker.js`：REST API、注册登录、会话管理、账号资料、议题/留言业务与权限校验。
-- `schema.sql`：D1 表结构和索引（含 R2 头像元数据与用量护栏）。
-- `wrangler.jsonc`：Worker、静态资源、D1 `DB` 与 R2 `AVATARS` 绑定配置（桶 `jpge-avatars`）。
+- `src/worker.js`：REST API、注册登录、会话管理、账号资料、议题/留言、资源上传下载与权限/额度校验。
+- `schema.sql`：D1 表结构和索引（含 R2 头像/资源元数据与用量护栏）。
+- `wrangler.jsonc`：Worker、静态资源、D1 `DB` 与 R2 `AVATARS`（`jpge-avatars`）、`RESOURCES`（`jpge-resources`）绑定配置。
 - `.assetsignore`：只把前端公开资源上传为静态资源，后端源码和配置不会被公开。
 
 ## 账号与权限
@@ -33,6 +33,14 @@ Cloudflare D1 数据库（jpge-forum）
 - 验证码有效期 **15 分钟**，最多尝试 **5 次**；同一邮箱 **60 秒**内不能重复发送。重发后旧验证码立即失效。未验证账号输入正确密码登录时会重新发送验证码并进入验证页（冷却期内沿用已发送的验证码）。
 - 验证邮件通过 Resend 从 `issue提交区 <no-reply@jpgelcga.xyz>` 发送。站点只保存验证码的加盐哈希（另有 Worker 密钥 pepper），不保存明文验证码。升级前已有的账号视为已验证，不受影响。
 - **Resend 免费额度护栏**：免费层为每日 100 封、每月 3000 封；应用侧只使用 80%：**每日 80 封、每月 2400 封**，UTC 跨日/跨月自动重置。达到上限时拒绝发送并明确提示今日或本月已达上限；发送失败也保守计入已用次数。
+
+## 资源列表
+
+- 顶部入口和页面标题为「资源列表」，路由 `#/resources`（可分页）；每次上传有独立自增编号，详情页 `#/resource/<编号>`，包含标题、介绍、作者、时间、图片与文件。
+- 登录且已验证邮箱的用户可上传：一个文件名以 `.vehicle` 结尾的文件，最大 **10 MiB（10,485,760 字节）**；可选多张 JPG/PNG/WebP/GIF 图片，总计最大 **2 MiB（2,097,152 字节）**，允许不传图片；标题最多 **20 字**，介绍最多 **100 字**。
+- 浏览器和服务端都校验大小/格式/字数。文件字节保存在私有 R2 桶 `jpge-resources` 的 `resources/<随机标识>/` 下，D1 仅存编号与元数据；原文件名只用于展示和下载响应头，不参与对象键。
+- `GET /api/resources/:id/file` 强制以附件下载，使用 `application/octet-stream`、`nosniff`、`private, no-store` 和安全的 `Content-Disposition`。图片响应使用白名单 MIME、CSP sandbox、nosniff 和不可变缓存；图片读取使用边缘缓存，命中不消耗 R2 Class B。
+- 资源文件与图片的存储、上传和读取计入与头像共用的 R2 免费额度护栏（总存储 8 GiB、Class A 80 万/月、Class B 800 万/月）；达到预算时拒绝新增写入或未命中缓存的读取。删除源数据前不会自动释放对应存储计数。
 - 三级角色：**网站管理员 `site_admin` → 管理员 `admin` → 普通成员 `member`**。
 - 首个注册的账号自动成为网站管理员；`users.role = 'admin'` 的唯一初始账号即网站管理员，后续注册账号为普通成员。由网站管理员任命的普通管理员记录在 `moderator_appointments` 表，不改变初始网站管理员唯一性。
 - 登录后由服务端 `/api/auth/me` 返回有效角色，界面自动显示「网站管理员」「管理员」或普通成员身份。
@@ -90,6 +98,11 @@ Cloudflare D1 数据库（jpge-forum）
 | DELETE | `/api/issues/:id` | 管理员永久删除帖子并级联删除其留言与嵌套回复；兼容 `POST /api/issues/:id/delete` |
 | GET | `/api/users/:id/profile` | 公开成员资料与最近动态（不含私有字段） |
 | GET | `/api/members` | 公开注册成员目录，支持 `page`、`limit`（默认 8）；返回昵称、公开角色、加入时间与总注册人数，不含邮箱 |
+| GET | `/api/resources` | 公开资源列表，支持 `page`（默认 1）、`limit`（默认 12，最大 50）；返回编号、标题、介绍、文件大小、作者公开昵称/角色、封面图片 ID 与图片数量，不返回邮箱或对象键 |
+| POST | `/api/resources` | 登录后以 `multipart/form-data` 上传资源：字段 `title`、`description`、一个 `file`（`.vehicle`，≤10 MiB）及可选多个 `images`（合计≤2 MiB）；成功返回新资源编号 `201` |
+| GET | `/api/resources/:id` | 公开资源详情，包含全部图片元数据与文件下载地址；不存在返回 `404` |
+| GET / HEAD | `/api/resources/:id/file` | 下载资源原文件，强制附件；HEAD 只返回元数据不读取 R2 |
+| GET / HEAD | `/api/resource-images/:id` | 公开读取资源图片，支持 ETag / 304 / HEAD；不存在的资源或图片返回 `404` |
 | POST | `/api/admin/users/:id/role` | 仅网站管理员可调用；`role` 为 `admin` 任命普通管理员，为 `member` 撤销任命的普通管理员。普通管理员调用返回 `403`，网站管理员身份不可通过此接口修改 |
 
 `GET /api/forum` 保留为 `/api/issues` 的兼容别名，同样只返回分页列表，不再返回全量议题与回复。
@@ -112,6 +125,7 @@ npx wrangler dev
 # 3. 首次部署前初始化远程 D1 并创建 R2 桶
 npx wrangler d1 execute jpge-forum --remote --file schema.sql
 npx wrangler r2 bucket create jpge-avatars --location apac
+npx wrangler r2 bucket create jpge-resources --location apac
 
 # 4. 部署 Worker 与静态资源
 # RESEND_API_KEY、EMAIL_CODE_PEPPER 通过 `wrangler secret put` 配置，不写入仓库
