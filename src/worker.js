@@ -15,7 +15,7 @@ const PBKDF2_ITERATIONS = 100000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SESSION_COOKIE = 'jpge_session';
 const LIMITS = { email: 254, nickname: 20, passwordMin: 8, passwordMax: 128, title: 100, body: 4000, comment: 1000 };
-const AVATAR_MAX_BYTES = 500 * 1024; // 512,000 bytes
+const AVATAR_MAX_BYTES = 150 * 1024; // 153,600 bytes
 const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 // R2 免费层：10 GB-month 存储、每月 100 万次 Class A、1000 万次 Class B。
 // 应用侧只使用 80%，为并发、迁移、重试及控制台操作留出余量。
@@ -559,7 +559,7 @@ async function handleUploadAvatarLegacyD1(request, env) {
   const declared = String(request.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
   if (!AVATAR_TYPES.includes(declared)) return fail(415, '仅支持 JPG、PNG、WebP 或 GIF 图片。');
   const read = await readLimitedBody(request, AVATAR_MAX_BYTES);
-  if (read.tooLarge) return fail(413, '头像最大为 500KB，请重新选择图片，浏览器会自动压缩超限原图。');
+  if (read.tooLarge) return fail(413, '头像最大为 150KB，请重新选择图片，浏览器会自动压缩超限原图。');
   const bytes = read.bytes;
   if (!bytes || bytes.length === 0) return fail(400, '头像文件为空，请重新选择图片。');
   const detected = detectAvatarType(bytes);
@@ -625,7 +625,7 @@ function avatarCache() {
 }
 
 function avatarCacheKey(request, userId) {
-  return new Request(new URL('/__avatar_cache/' + userId, new URL(request.url).origin).toString(), { method: 'GET' });
+  return new Request(new URL('/__avatar_cache/150/' + userId, new URL(request.url).origin).toString(), { method: 'GET' });
 }
 
 async function purgeAvatarCache(request, userId) {
@@ -696,7 +696,7 @@ async function handleUploadAvatar(request, env) {
   const declared = String(request.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
   if (!AVATAR_TYPES.includes(declared)) return fail(415, '仅支持 JPG、PNG、WebP 或 GIF 图片。');
   const read = await readLimitedBody(request, AVATAR_MAX_BYTES);
-  if (read.tooLarge) return fail(413, '头像最大为 500KB，请重新选择图片，浏览器会自动压缩超限原图。');
+  if (read.tooLarge) return fail(413, '头像最大为 150KB，请重新选择图片，浏览器会自动压缩超限原图。');
   const bytes = read.bytes;
   if (!bytes || bytes.length === 0) return fail(400, '头像文件为空，请重新选择图片。');
   const detected = detectAvatarType(bytes);
