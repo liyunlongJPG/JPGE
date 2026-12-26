@@ -1314,6 +1314,7 @@ function resourceSummary(row) {
     description: row.description || '',
     fileName: row.file_name,
     fileSize: Number(row.file_size),
+    downloadCount: Number(row.download_count) || 0,
     createdAt: Number(row.created_at),
     coverImageId: row.cover_image_id ? Number(row.cover_image_id) : null,
     imageCount: Number(row.image_count) || 0,
@@ -1326,7 +1327,7 @@ function resourceSummary(row) {
 }
 
 const RESOURCE_SELECT = `
-  SELECT r.id, r.title, r.description, r.author_id, r.file_name, r.file_size, r.created_at,
+  SELECT r.id, r.title, r.description, r.author_id, r.file_name, r.file_size, r.download_count, r.created_at,
          u.display_name AS author_name, u.role AS author_role,
          EXISTS(SELECT 1 FROM moderator_appointments ma WHERE ma.user_id = u.id) AS author_appointed,
          (SELECT ri.id FROM resource_images ri WHERE ri.resource_id = r.id ORDER BY ri.position, ri.id LIMIT 1) AS cover_image_id,
@@ -1339,14 +1340,25 @@ async function handleListResources(request, env) {
   const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.min(rawPage, 1000000) : 1;
   const rawLimit = Number.parseInt(url.searchParams.get('limit') || '12', 10);
   const limit = Number.isFinite(rawLimit) ? Math.min(50, Math.max(1, rawLimit)) : 12;
-  const totalRow = await env.DB.prepare('SELECT COUNT(*) AS total FROM resources').first();
+  const query = String(url.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  const rawSort = url.searchParams.get('sort');
+  const sort = rawSort === 'downloads' || rawSort === 'oldest' ? rawSort : 'newest';
+  const orderBy = { newest: 'r.created_at DESC, r.id DESC', downloads: 'r.download_count DESC, r.created_at DESC, r.id DESC', oldest: 'r.created_at ASC, r.id ASC' }[sort];
+  let where = '';
+  let filters = [];
+  if (query) {
+    const pattern = '%' + query.replace(/[!%_]/g, '!$&') + '%';
+    where = " WHERE (r.title LIKE ? ESCAPE '!' OR r.description LIKE ? ESCAPE '!' OR r.file_name LIKE ? ESCAPE '!' OR u.display_name LIKE ? ESCAPE '!')";
+    filters = [pattern, pattern, pattern, pattern];
+  }
+  const totalRow = await env.DB.prepare('SELECT COUNT(*) AS total FROM resources r JOIN users u ON u.id = r.author_id' + where).bind(...filters).first();
   const total = Number(totalRow && totalRow.total) || 0;
   const totalPages = Math.ceil(total / limit);
   const result = await env.DB.prepare(
-    RESOURCE_SELECT + ' ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?'
-  ).bind(limit, (page - 1) * limit).all();
+    RESOURCE_SELECT + where + ' ORDER BY ' + orderBy + ' LIMIT ? OFFSET ?'
+  ).bind(...filters, limit, (page - 1) * limit).all();
   const resources = (result.results || []).map(resourceSummary);
-  return json({ resources, page, limit, total, totalPages, hasNext: page * limit < total, hasPrev: page > 1 });
+  return json({ resources, page, limit, total, totalPages, hasNext: page * limit < total, hasPrev: page > 1, query, sort });
 }
 
 async function handleResourceDetail(request, env, resourceId) {
@@ -1520,6 +1532,8 @@ async function handleGetResourceFile(request, env, resourceId) {
   try { object = await env.RESOURCES.get(row.file_key); }
   catch (err) { console.error('Resource file get failed', err); return fail(503, '下载失败，请稍后重试。'); }
   if (!object) return fail(404, '文件不存在。');
+  try { await env.DB.prepare('UPDATE resources SET download_count = download_count + 1 WHERE id = ?').bind(resourceId).run(); }
+  catch (err) { console.error('Resource download count failed', resourceId, err); }
   return new Response(object.body, { status: 200, headers });
 }
 
