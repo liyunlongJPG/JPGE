@@ -56,12 +56,12 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 
 -- 用户头像：独立于 users 行保存原始二进制，避免列表和认证查询读取图片数据。
--- 单张上限 500 KiB（512,000 字节）；浏览器上传前会自动压缩超限原图。
+-- 单张上限 150 KiB（153,600 字节）；浏览器上传前会自动压缩超限原图。
 CREATE TABLE IF NOT EXISTS user_avatars (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg', 'image/png', 'image/webp', 'image/gif')),
-  bytes BLOB NOT NULL CHECK (length(bytes) > 0 AND length(bytes) <= 512000),
-  size_bytes INTEGER NOT NULL CHECK (size_bytes = length(bytes) AND size_bytes <= 512000),
+  bytes BLOB NOT NULL CHECK (length(bytes) > 0 AND length(bytes) <= 153600),
+  size_bytes INTEGER NOT NULL CHECK (size_bytes = length(bytes) AND size_bytes <= 153600),
   updated_at INTEGER NOT NULL
 );
 
@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS avatar_objects (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   object_key TEXT NOT NULL UNIQUE,
   mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg', 'image/png', 'image/webp', 'image/gif')),
-  size_bytes INTEGER NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 512000),
+  size_bytes INTEGER NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 153600),
   updated_at INTEGER NOT NULL
 );
 
