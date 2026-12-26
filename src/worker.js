@@ -28,7 +28,7 @@ const EMAIL_CODE_MAX_ATTEMPTS = 5;
 // Resend 免费层：每日 100 封、每月 3000 封；应用侧仅使用 80%。
 const EMAIL_DAILY_BUDGET = 80;
 const EMAIL_MONTHLY_BUDGET = 2400;
-const RESOURCE_MAX_FILE_BYTES = 10 * 1024 * 1024;
+const RESOURCE_MAX_FILE_BYTES = 40 * 1024 * 1024;
 const RESOURCE_MAX_IMAGE_TOTAL_BYTES = 5 * 1024 * 1024;
 const RESOURCE_MAX_IMAGE_COUNT = 50;
 const RESOURCE_MAX_REQUEST_BYTES = RESOURCE_MAX_FILE_BYTES + RESOURCE_MAX_IMAGE_TOTAL_BYTES + 512 * 1024;
@@ -1255,7 +1255,7 @@ async function handleDeleteIssue(request, env, issueId) {
 }
 
 /* ============================================================
- * 资源列表：.vehicle 文件与可选图片上传、列表、详情、下载
+ * 蓝图列表：.vehicle 文件与可选图片上传、列表、详情、下载
  * 文件与图片字节存 R2；D1 保存编号、元数据和用量。
  * ============================================================ */
 
@@ -1377,7 +1377,7 @@ async function handleResourceDetail(request, env, resourceId) {
 }
 
 async function handleCreateResource(request, env) {
-  if (!env.RESOURCES) return fail(503, '资源列表暂时不可用，请稍后重试。');
+  if (!env.RESOURCES) return fail(503, '蓝图列表暂时不可用，请稍后重试。');
   const auth = await getAuth(request, env);
   if (!auth) return fail(401, '请先登录后再继续。');
   if (!sameOrigin(request)) return fail(403, '跨站请求被拒绝。');
@@ -1402,12 +1402,12 @@ async function handleCreateResource(request, env) {
   const fileName = resourceFileName(fileEntry.name);
   if (!fileName) return fail(415, '仅支持 .vehicle 文件。');
   if (fileEntry.size <= 0) return fail(400, '文件不能为空。');
-  if (fileEntry.size > RESOURCE_MAX_FILE_BYTES) return fail(413, '文件不能超过 10MB。');
+  if (fileEntry.size > RESOURCE_MAX_FILE_BYTES) return fail(413, '文件不能超过 40MB。');
   let fileBytes;
   try { fileBytes = new Uint8Array(await fileEntry.arrayBuffer()); }
   catch (err) { return fail(400, '文件读取失败，请重新选择。'); }
   if (!fileBytes.length) return fail(400, '文件不能为空。');
-  if (fileBytes.length > RESOURCE_MAX_FILE_BYTES) return fail(413, '文件不能超过 10MB。');
+  if (fileBytes.length > RESOURCE_MAX_FILE_BYTES) return fail(413, '文件不能超过 40MB。');
   const imageEntries = form.getAll('images');
   if (imageEntries.length > RESOURCE_MAX_IMAGE_COUNT) return fail(400, `最多上传 ${RESOURCE_MAX_IMAGE_COUNT} 张图片。`);
   const images = [];
@@ -1485,7 +1485,7 @@ async function handleDeleteResource(request, env, resourceId) {
   const auth = await getAuth(request, env);
   if (!auth) return fail(401, '请先登录后再继续。');
   if (!sameOrigin(request)) return fail(403, '跨站请求被拒绝。');
-  if (!env.RESOURCES) return fail(503, '资源列表暂时不可用，请稍后重试。');
+  if (!env.RESOURCES) return fail(503, '蓝图列表暂时不可用，请稍后重试。');
   const row = await env.DB.prepare('SELECT id, author_id, file_key, file_size FROM resources WHERE id = ?').bind(resourceId).first();
   if (!row) return fail(404, '资源不存在。');
   if (Number(row.author_id) !== Number(auth.user.id) && !isModerator(auth.user)) return fail(403, '没有权限删除这个资源。');
@@ -1525,7 +1525,7 @@ async function handleGetResourceFile(request, env, resourceId) {
     'cross-origin-resource-policy': 'same-origin'
   };
   if (request.method.toUpperCase() === 'HEAD') return new Response(null, { status: 200, headers });
-  if (!env.RESOURCES) return fail(503, '资源列表暂时不可用，请稍后重试。');
+  if (!env.RESOURCES) return fail(503, '蓝图列表暂时不可用，请稍后重试。');
   const allowed = await reserveAvatarRead(env);
   if (!allowed) return json({ error: '本月下载次数已达上限，请稍后再试。', code: 'AVATAR_CLASS_B_BUDGET' }, 503, { 'Retry-After': '3600' });
   let object;
@@ -1538,7 +1538,7 @@ async function handleGetResourceFile(request, env, resourceId) {
 }
 
 async function handleGetResourceImage(request, env, imageId) {
-  if (!env.RESOURCES) return fail(503, '资源列表暂时不可用，请稍后重试。');
+  if (!env.RESOURCES) return fail(503, '蓝图列表暂时不可用，请稍后重试。');
   const row = await env.DB.prepare(
     'SELECT id, image_key, mime_type, size_bytes FROM resource_images WHERE id = ?'
   ).bind(imageId).first();
