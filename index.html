@@ -1456,7 +1456,7 @@
   }
 
   const ISSUE_PAGE_SIZE = 8;
-  const AVATAR_MAX_BYTES = 500 * 1024;
+  const AVATAR_MAX_BYTES = 150 * 1024;
   const AVATAR_SOURCE_MAX_BYTES = 20 * 1024 * 1024;
   const AVATAR_SOURCE_MAX_PIXELS = 40000000;
   const AVATAR_ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
@@ -1590,7 +1590,7 @@
       if (side === 64) break;
       side = Math.max(64, Math.floor(side * 0.82));
     }
-    throw new Error('这张图片压缩后仍超过 500KB，请换一张内容更简单的图片。');
+    throw new Error('这张图片压缩后仍超过 150KB，请换一张内容更简单的图片。');
   }
 
   async function prepareAvatar(file) {
@@ -1651,7 +1651,7 @@
     if (avatarBusy || !file) return;
     const seq = ++avatarRequestSeq;
     avatarBusy = true;
-    avatarNotice = { type: 'processing', text: '正在检查图片；超过 500KB 时会自动压缩…' };
+    avatarNotice = { type: 'processing', text: '正在检查图片；超过 150KB 时会自动压缩…' };
     updateAvatarPanelState();
     try {
       let prepared;
