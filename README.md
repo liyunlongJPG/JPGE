@@ -43,7 +43,7 @@ Cloudflare D1 数据库（jpge-forum）
 - 普通成员和访客不能留言/回复已关闭的议题。上述权限均由 Worker 服务端强制校验。
 - 侧栏「注册成员」卡片显示注册总人数和成员列表，支持超过 8 人时分页加载更多，展示昵称、公开角色和加入日期，不含邮箱；点击成员即可查看公开资料，网站管理员可在此执行任免。
 - 账号管理页（`#/account`）支持查看身份与活动统计、修改显示昵称、修改密码、退出登录。
-- **个人头像**：账号页支持上传 JPG、PNG、WebP、GIF；处理后的头像最大 **500 KiB（512,000 字节）**。原图不超过上限时保留原始字节直接上传；超过上限时在浏览器用 Canvas 自动调整质量和尺寸（起始最长边 1024px、优先 WebP）压缩到上限内再上传，并显示原图大小、压缩后大小、尺寸与格式。GIF 超限时按首帧转为静态头像；原图上限 20MB、像素上限 4000 万。移除头像后全站恢复为昵称首字头像。
+- **个人头像**：账号页支持上传 JPG、PNG、WebP、GIF；处理后的头像最大 **150 KiB（153,600 字节）**。原图不超过上限时保留原始字节直接上传；超过上限时在浏览器用 Canvas 自动调整质量和尺寸（起始最长边 1024px、优先 WebP）压缩到上限内再上传，并显示原图大小、压缩后大小、尺寸与格式。GIF 超限时按首帧转为静态头像；原图上限 20MB、像素上限 4000 万。移除头像后全站恢复为昵称首字头像。
 - **头像大图预览**：在账号页点击左侧资料卡头像或「个人头像」预览，或打开成员公开个人资料后点击头像，会打开全屏遮罩的大图弹窗，按原始宽高比展示云端实际存储的图片并标注像素尺寸。大图可通过右上角关闭按钮、点击遮罩或按 Esc 关闭；支持键盘 Enter 打开，并适配移动端视口。没有自定义头像或已移除头像时入口禁用，不打开空弹窗。
 - 头像图片以原始二进制存入 Cloudflare R2 Standard 桶 `jpge-avatars`，对象键为 `avatars/<userId>/<version>.<ext>`；D1 的 `avatar_objects` 仅保存对象键、MIME、字节数和版本。更新头像时上传新对象、失效边缘缓存、提交元数据并清理旧对象；删除头像会清理 R2 对象、边缘缓存和存储计数。旧的 `user_avatars` D1 BLOB 表保留用于迁移/降级回退，正常上传不再写入大字段。
 - 公开读取接口为 `GET /api/users/:id/avatar?v=<版本>`；版本号变化会立即更新 URL，带正确版本的响应可长期缓存并支持 ETag / 304。Worker 使用 Cache API 缓存头像字节：边缘缓存命中、HEAD 元数据请求和匹配 ETag 的 304 都不消耗 R2 读取操作；缓存未命中才读取 R2 并计入 Class B。
@@ -75,7 +75,7 @@ Cloudflare D1 数据库（jpge-forum）
 | GET | `/api/auth/me` | 当前登录账号及角色 |
 | PATCH | `/api/account/profile` | 修改显示昵称 |
 | POST | `/api/account/password` | 验证当前密码后更新密码 |
-| POST | `/api/account/avatar` | 登录后上传头像，请求体为图片原始二进制，`Content-Type` 为 `image/jpeg`、`image/png`、`image/webp` 或 `image/gif`；最大 512,000 字节，校验魔数后写入 R2 与 `avatar_objects` 元数据；成功响应 `storage: "r2"`，受月度额度护栏保护 |
+| POST | `/api/account/avatar` | 登录后上传头像，请求体为图片原始二进制，`Content-Type` 为 `image/jpeg`、`image/png`、`image/webp` 或 `image/gif`；最大 153,600 字节，校验魔数后写入 R2 与 `avatar_objects` 元数据；成功响应 `storage: "r2"`，受月度额度护栏保护 |
 | DELETE | `/api/account/avatar` | 登录后移除自己的头像，恢复默认首字头像 |
 | GET / HEAD | `/api/users/:id/avatar` | 公开读取头像二进制；支持 `?v=<avatarVersion>` 长期缓存、ETag / If-None-Match / 304；不存在返回 404 |
 | GET | `/api/issues` | 服务端分页议题列表。支持 `page`（默认 1）、`limit`（默认 8，最大 50）、`status=all\|open\|closed`、`sort=newest\|updated\|comments`、`q` 搜索；管理员另支持 `visibility=hidden\|all`（默认 `visible`）。只返回当前页摘要、`commentCount`、分页元数据和公开统计；管理员响应额外包含隐藏数量与 `hiddenAt/hiddenBy`，不返回回复内容 |
