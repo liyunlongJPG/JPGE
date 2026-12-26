@@ -1129,7 +1129,7 @@
       </nav>
       <div class="header-spacer"></div>
       <div class="header-actions">
-        <a class="header-resource" id="resourceNav" href="/resources"><span data-icon="hardDrive" data-size="16"></span>资源列表</a>
+        <a class="header-resource" id="homeNav" href="/"><span data-icon="arrowLeft" data-size="16"></span>返回导航页</a>
         <button type="button" class="icon-btn toolbox-quick" id="toolboxQuick" aria-label="打开网站测试面板" title="网站测试面板">
           <span data-icon="flask" data-size="19"></span>
         </button>
@@ -2227,7 +2227,7 @@
   }
 
   function openResourceUploadDialog() {
-    if (!currentUser) { showToast('请先登录。', 'error'); location.hash = '#/account'; return; }
+    if (!currentUser) { showToast('请先登录。', 'error'); location.href = '/account'; return; }
     resetResourceUploadForm();
     const dialog = $('resourceUploadDialog');
     if (dialog && !dialog.open) dialog.showModal();
@@ -2490,6 +2490,7 @@
   function handleRoute() {
     const rawHash = location.hash || '';
     if (/^#\/(?:resources(?:\?.*)?|resource\/\d+\/?)$/.test(rawHash)) { location.replace('/resources' + rawHash); return; }
+    if (/^#\/account(?:\?.*)?$/.test(rawHash)) { const q = rawHash.indexOf('?'); location.replace('/account' + (q === -1 ? '' : rawHash.slice(q))); return; }
     if (rawHash === '#/home') { location.replace('/'); return; }
     const route = parseRoute();
     if (route.view !== 'resources') resourceListRequestSeq++;
@@ -2643,7 +2644,7 @@
     if (currentUser) {
       const link = el('a', 'header-account' + (isAdmin() ? ' is-admin' : ''));
       link.id = 'accountBtn';
-      link.href = '#/account';
+      link.href = '/account';
       link.title = '账号管理';
       link.appendChild(makeAvatar(currentUser.displayName, isAdmin(), 'sm', currentUser));
       link.appendChild(el('span', 'account-name', currentUser.displayName));
@@ -2653,7 +2654,7 @@
     } else {
       const link = el('a', 'header-auth');
       link.id = 'loginLink';
-      link.href = '#/account';
+      link.href = '/account';
       link.append(makeIcon('user', 17), document.createTextNode('登录 / 注册'));
       area.appendChild(link);
     }
@@ -3992,7 +3993,7 @@
       manage.addEventListener('click', () => {
         const dialog = $('profileDialog');
         if (dialog.open) dialog.close();
-        location.hash = '#/account';
+        location.href = '/account';
       });
       body.appendChild(manage);
     }
