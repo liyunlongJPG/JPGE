@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS resources (
   file_key TEXT NOT NULL UNIQUE,
   file_name TEXT NOT NULL,
   file_size INTEGER NOT NULL CHECK (file_size > 0 AND file_size <= 10485760),
+  download_count INTEGER NOT NULL DEFAULT 0 CHECK (download_count >= 0),
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
