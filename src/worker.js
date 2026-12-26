@@ -29,7 +29,7 @@ const EMAIL_CODE_MAX_ATTEMPTS = 5;
 const EMAIL_DAILY_BUDGET = 80;
 const EMAIL_MONTHLY_BUDGET = 2400;
 const RESOURCE_MAX_FILE_BYTES = 10 * 1024 * 1024;
-const RESOURCE_MAX_IMAGE_TOTAL_BYTES = 2 * 1024 * 1024;
+const RESOURCE_MAX_IMAGE_TOTAL_BYTES = 5 * 1024 * 1024;
 const RESOURCE_MAX_IMAGE_COUNT = 50;
 const RESOURCE_MAX_REQUEST_BYTES = RESOURCE_MAX_FILE_BYTES + RESOURCE_MAX_IMAGE_TOTAL_BYTES + 512 * 1024;
 const RESOURCE_TITLE_MAX = 20;
@@ -1402,12 +1402,12 @@ async function handleCreateResource(request, env) {
   let imageTotal = 0;
   for (const entry of imageEntries) {
     if (!isUploadedFile(entry) || entry.size <= 0) return fail(400, '图片格式无效。');
-    if (imageTotal + entry.size > RESOURCE_MAX_IMAGE_TOTAL_BYTES) return fail(413, '图片总共不能超过 2MB。');
+    if (imageTotal + entry.size > RESOURCE_MAX_IMAGE_TOTAL_BYTES) return fail(413, '图片总共不能超过 5MB。');
     let bytes;
     try { bytes = new Uint8Array(await entry.arrayBuffer()); }
     catch (err) { return fail(400, '图片读取失败，请重新选择。'); }
     imageTotal += bytes.length;
-    if (imageTotal > RESOURCE_MAX_IMAGE_TOTAL_BYTES) return fail(413, '图片总共不能超过 2MB。');
+    if (imageTotal > RESOURCE_MAX_IMAGE_TOTAL_BYTES) return fail(413, '图片总共不能超过 5MB。');
     const mime = detectAvatarType(bytes);
     if (!mime || !RESOURCE_IMAGE_TYPES.includes(mime)) return fail(415, '仅支持 JPG、PNG、WebP 或 GIF 图片。');
     images.push({ bytes, mime, size: bytes.length });
@@ -1467,6 +1467,35 @@ async function handleCreateResource(request, env) {
     return fail(503, '上传失败，请稍后重试。');
   }
   return json({ ok: true, id: insertedId }, 201);
+}
+
+async function handleDeleteResource(request, env, resourceId) {
+  const auth = await getAuth(request, env);
+  if (!auth) return fail(401, '请先登录后再继续。');
+  if (!sameOrigin(request)) return fail(403, '跨站请求被拒绝。');
+  if (!env.RESOURCES) return fail(503, '资源列表暂时不可用，请稍后重试。');
+  const row = await env.DB.prepare('SELECT id, author_id, file_key, file_size FROM resources WHERE id = ?').bind(resourceId).first();
+  if (!row) return fail(404, '资源不存在。');
+  if (Number(row.author_id) !== Number(auth.user.id) && !isModerator(auth.user)) return fail(403, '没有权限删除这个资源。');
+  const imageResult = await env.DB.prepare('SELECT image_key, size_bytes FROM resource_images WHERE resource_id = ?').bind(resourceId).all();
+  const images = imageResult.results || [];
+  let freedBytes = 0;
+  try {
+    await env.RESOURCES.delete(row.file_key);
+    freedBytes += Number(row.file_size) || 0;
+  } catch (err) { console.error('Resource file delete failed', resourceId, err); }
+  for (const image of images) {
+    try {
+      await env.RESOURCES.delete(image.image_key);
+      freedBytes += Number(image.size_bytes) || 0;
+    } catch (err) { console.error('Resource image delete failed', resourceId, image.image_key, err); }
+  }
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM resource_images WHERE resource_id = ?').bind(resourceId),
+    env.DB.prepare('DELETE FROM resources WHERE id = ?').bind(resourceId),
+    env.DB.prepare('UPDATE avatar_r2_usage SET storage_bytes = MAX(0, storage_bytes - ?) WHERE id = 1').bind(freedBytes)
+  ]);
+  return json({ ok: true, id: resourceId });
 }
 
 async function handleGetResourceFile(request, env, resourceId) {
@@ -1627,6 +1656,11 @@ async function route(request, env) {
     const resourceId = Number(resourceMatch[1]);
     if (!Number.isSafeInteger(resourceId) || resourceId < 1) return fail(404, '资源不存在。');
     return handleResourceDetail(request, env, resourceId);
+  }
+  if (resourceMatch && method === 'DELETE') {
+    const resourceId = Number(resourceMatch[1]);
+    if (!Number.isSafeInteger(resourceId) || resourceId < 1) return fail(404, '资源不存在。');
+    return handleDeleteResource(request, env, resourceId);
   }
   const resourceImageMatch = path.match(/^\/api\/resource-images\/(\d+)$/);
   if (resourceImageMatch && (method === 'GET' || method === 'HEAD')) {
