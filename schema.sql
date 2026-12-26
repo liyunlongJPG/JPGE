@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS avatar_r2_usage (
 );
 INSERT OR IGNORE INTO avatar_r2_usage (id, storage_bytes, period, class_a, class_b) VALUES (1, 0, '', 0, 0);
 
--- 资源列表：每次上传一个 .vehicle 文件（最大 10 MiB）和多张可选图片（合计最大 5 MiB）。
+-- 蓝图列表：每次上传一个 .vehicle 文件（最大 40 MiB）和多张可选图片（合计最大 5 MiB）。
 CREATE TABLE IF NOT EXISTS resources (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   title TEXT NOT NULL CHECK (length(title) > 0 AND length(title) <= 20),
@@ -94,7 +94,7 @@ CREATE TABLE IF NOT EXISTS resources (
   author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   file_key TEXT NOT NULL UNIQUE,
   file_name TEXT NOT NULL,
-  file_size INTEGER NOT NULL CHECK (file_size > 0 AND file_size <= 10485760),
+  file_size INTEGER NOT NULL CHECK (file_size > 0 AND file_size <= 41943040),
   download_count INTEGER NOT NULL DEFAULT 0 CHECK (download_count >= 0),
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
