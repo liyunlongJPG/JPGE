@@ -124,7 +124,8 @@ CREATE TABLE IF NOT EXISTS issues (
   closed_at INTEGER,
   closed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   hidden_at INTEGER,
-  hidden_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+  hidden_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  admin_tag TEXT NOT NULL DEFAULT '' CHECK (length(admin_tag) <= 20)
 );
 CREATE INDEX IF NOT EXISTS idx_issues_created ON issues(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_issues_status ON issues(status);
