@@ -1438,6 +1438,51 @@ async function handlePopupSeen(request, env, broadcastId) {
   return json({ ok: true });
 }
 
+/** GET /api/broadcasts —— 管理员查看已发布的全站弹窗及确认人数 */
+async function handleListBroadcasts(request, env) {
+  const auth = await getAuth(request, env);
+  if (!auth) return fail(401, '请先登录后再继续。');
+  if (!isModerator(auth.user)) return fail(403, '只有管理员可以管理全站弹窗。');
+  const rows = await env.DB.prepare(
+    `SELECT b.id, b.title, b.body, b.delivery, b.created_at,
+            a.display_name AS actor_name,
+            (SELECT COUNT(*) FROM broadcast_receipts r WHERE r.broadcast_id = b.id) AS seen_count,
+            (SELECT COUNT(*) FROM users) AS recipient_count
+     FROM broadcasts b LEFT JOIN users a ON a.id = b.created_by
+     WHERE b.delivery = 'popup'
+     ORDER BY b.created_at DESC, b.id DESC LIMIT 100`
+  ).all();
+  return json({
+    broadcasts: (rows.results || []).map((row) => ({
+      id: Number(row.id),
+      title: row.title,
+      body: row.body,
+      delivery: row.delivery,
+      createdAt: Number(row.created_at),
+      actor: { displayName: row.actor_name || '管理员' },
+      seenCount: Number(row.seen_count) || 0,
+      recipientCount: Number(row.recipient_count) || 0
+    }))
+  });
+}
+
+/** DELETE /api/broadcasts/:id —— 仅允许删除全站弹窗，消息中心类型不可删除 */
+async function handleDeleteBroadcast(request, env, broadcastId) {
+  const auth = await getAuth(request, env);
+  if (!auth) return fail(401, '请先登录后再继续。');
+  if (!isModerator(auth.user)) return fail(403, '只有管理员可以删除全站弹窗。');
+  if (!sameOrigin(request)) return fail(403, '跨站请求被拒绝。');
+  const broadcast = await env.DB.prepare('SELECT id, title, delivery FROM broadcasts WHERE id = ?').bind(broadcastId).first();
+  if (!broadcast) return fail(404, '这份全站信不存在或已经删除。');
+  if (broadcast.delivery !== 'popup') return fail(403, '只能删除弹窗类型的全站信，消息中心全站信不可删除。');
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM notifications WHERE broadcast_id = ?').bind(broadcastId),
+    env.DB.prepare('DELETE FROM broadcast_receipts WHERE broadcast_id = ?').bind(broadcastId),
+    env.DB.prepare("DELETE FROM broadcasts WHERE id = ? AND delivery = 'popup'").bind(broadcastId)
+  ]);
+  return json({ ok: true, id: broadcastId, title: broadcast.title });
+}
+
 /* ============================================================
  * 蓝图列表：.vehicle 文件与可选图片上传、列表、详情、下载
  * 文件与图片字节存 R2；D1 保存编号、元数据和用量。
@@ -1870,12 +1915,19 @@ async function route(request, env) {
   if (path === '/api/notifications' && method === 'GET') return handleListNotifications(request, env);
   if (path === '/api/notifications/read' && method === 'POST') return handleReadNotifications(request, env);
   if (path === '/api/broadcasts' && method === 'POST') return handleCreateBroadcast(request, env);
+  if (path === '/api/broadcasts' && method === 'GET') return handleListBroadcasts(request, env);
   if (path === '/api/broadcasts/pending' && method === 'GET') return handlePendingPopup(request, env);
   const broadcastSeenMatch = path.match(/^\/api\/broadcasts\/(\d+)\/seen$/);
   if (broadcastSeenMatch && method === 'POST') {
     const broadcastId = Number(broadcastSeenMatch[1]);
     if (!Number.isSafeInteger(broadcastId) || broadcastId < 1) return fail(404, '这份全站通知不存在。');
     return handlePopupSeen(request, env, broadcastId);
+  }
+  const broadcastDeleteMatch = path.match(/^\/api\/broadcasts\/(\d+)$/);
+  if (broadcastDeleteMatch && method === 'DELETE') {
+    const broadcastId = Number(broadcastDeleteMatch[1]);
+    if (!Number.isSafeInteger(broadcastId) || broadcastId < 1) return fail(404, '这份全站信不存在或已经删除。');
+    return handleDeleteBroadcast(request, env, broadcastId);
   }
   const roleMatch = path.match(/^\/api\/admin\/users\/(\d+)\/role$/);
   if (roleMatch && method === 'POST') {
