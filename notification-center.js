@@ -23,7 +23,7 @@
   let button = null, badge = null, drawer = null, list = null, subtitle = null, tabs = null, broadcastTrigger = null;
   let open = false, authenticated = false, unreadCount = 0, items = [], hasMore = false;
   let requestSeq = 0, loadingMore = false, refreshing = false, filter = 'all', canBroadcast = false;
-  let composeBackdrop = null, popupBackdrop = null, popupChecking = false, toastNode = null, toastTimer = null;
+  let composeBackdrop = null, popupBackdrop = null, popupChecking = false, shownPopupId = null, popupHistory = null, popupHistorySeq = 0, toastNode = null, toastTimer = null;
 
   function makeIcon(name, size = 18) {
     const svg = document.createElementNS(SVG_NS, 'svg');
@@ -261,6 +261,7 @@
       '    <div class="nc-form-error" id="broadcastError" hidden></div>',
       '    <footer class="nc-compose-foot"><button type="button" class="nc-btn-secondary" id="broadcastCancel">取消</button><button type="submit" class="nc-btn-primary" id="broadcastSubmit">发布</button></footer>',
       '  </form>',
+      '  <section class="nc-popup-history" aria-labelledby="popupHistoryTitle"><div class="nc-popup-history-head"><strong id="popupHistoryTitle">已发布的全站弹窗</strong><span>仅弹窗类型可以删除</span></div><div class="nc-popup-history-list" id="broadcastPopupList"></div></section>',
       '</section>'
     ].join('');
     document.body.appendChild(composeBackdrop);
@@ -306,6 +307,53 @@
     });
   }
 
+  async function loadPopupHistory() {
+    const box = popupHistory || (composeBackdrop && composeBackdrop.querySelector('#broadcastPopupList'));
+    if (!box) return;
+    const seq = ++popupHistorySeq;
+    box.replaceChildren(el('div', 'nc-popup-history-empty', '加载中…'));
+    const result = await request('/api/broadcasts');
+    if (seq !== popupHistorySeq) return;
+    if (!result.ok) {
+      box.replaceChildren(el('div', 'nc-popup-history-empty is-error', result.error || '加载失败，请稍后重试。'));
+      return;
+    }
+    const rows = Array.isArray(result.data.broadcasts) ? result.data.broadcasts : [];
+    if (!rows.length) { box.replaceChildren(el('div', 'nc-popup-history-empty', '暂无已发布的弹窗')); return; }
+    box.replaceChildren();
+    rows.forEach((item) => {
+      const row = el('div', 'nc-popup-history-item');
+      row.dataset.broadcastId = String(item.id);
+      const main = el('div', 'nc-popup-history-main');
+      const heading = el('strong', 'nc-popup-history-title', item.title);
+      const meta = el('span', 'nc-popup-history-meta', item.actor.displayName + ' · ' + formatTime(item.createdAt) + ' · 已确认 ' + item.seenCount + '/' + item.recipientCount);
+      main.append(heading, meta);
+      const remove = el('button', 'nc-popup-delete', '删除');
+      remove.type = 'button';
+      remove.dataset.id = String(item.id);
+      remove.setAttribute('aria-label', '删除全站弹窗《' + item.title + '》');
+      remove.addEventListener('click', async () => {
+        if (remove.dataset.confirming !== '1') {
+          box.querySelectorAll('.nc-popup-delete').forEach((other) => { other.dataset.confirming = ''; other.classList.remove('confirming'); other.textContent = '删除'; });
+          remove.dataset.confirming = '1'; remove.classList.add('confirming'); remove.textContent = '确认删除';
+          return;
+        }
+        remove.disabled = true; remove.textContent = '删除中…';
+        const deleted = await request('/api/broadcasts/' + item.id, { method: 'DELETE' });
+        if (!deleted.ok) {
+          remove.disabled = false; remove.dataset.confirming = ''; remove.classList.remove('confirming'); remove.textContent = '删除';
+          showToast(deleted.error || '删除失败，请稍后重试。', true);
+          if (deleted.unauthorized) setAuthenticated(false);
+          return;
+        }
+        showToast('全站弹窗已删除');
+        loadPopupHistory();
+      });
+      row.append(main, remove);
+      box.appendChild(row);
+    });
+  }
+
   function openCompose() {
     if (!composeBackdrop || !authenticated || !canBroadcast) return;
     closeDrawer();
@@ -315,6 +363,7 @@
     composeBackdrop.querySelector('#broadcastError').hidden = true;
     composeBackdrop.querySelector('#broadcastTitleCount').textContent = '0 / 50';
     composeBackdrop.querySelector('#broadcastBodyCount').textContent = '0 / 1000';
+    loadPopupHistory();
     setTimeout(() => { const input = composeBackdrop && composeBackdrop.querySelector('#broadcastTitle'); if (input && !composeBackdrop.hidden) input.focus(); }, 30);
   }
 
@@ -324,15 +373,19 @@
 
   function removePopup() {
     if (popupBackdrop) { popupBackdrop.remove(); popupBackdrop = null; }
+    shownPopupId = null;
   }
 
   async function checkPendingPopup() {
-    if (!authenticated || popupChecking || popupBackdrop) return;
+    if (!authenticated || popupChecking) return;
     popupChecking = true;
     try {
       const result = await request('/api/broadcasts/pending');
       if (!result.ok) { if (result.unauthorized) setAuthenticated(false); return; }
-      if (authenticated && !popupBackdrop && result.data.popup) showPopup(result.data.popup);
+      if (!authenticated) return;
+      const next = result.data.popup || null;
+      if (shownPopupId !== null && (!next || Number(next.id) !== Number(shownPopupId))) removePopup();
+      if (!shownPopupId && next) showPopup(next);
     } finally { popupChecking = false; }
   }
 
@@ -363,6 +416,7 @@
       sending = true; dismiss.disabled = true; dismiss.textContent = '确认中…'; error.hidden = true;
       const result = await request('/api/broadcasts/' + popup.id + '/seen', { method: 'POST', body: {} });
       if (!result.ok) {
+        if (result.status === 404) { removePopup(); checkPendingPopup(); return; }
         sending = false; dismiss.disabled = false; dismiss.textContent = '我知道了';
         error.textContent = result.error || '确认失败，请稍后重试。'; error.hidden = false;
         return;
@@ -375,6 +429,7 @@
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
     popupBackdrop = overlay;
+    shownPopupId = Number(popup.id);
     setTimeout(() => { if (popupBackdrop === overlay) dismiss.focus(); }, 30);
   }
 
