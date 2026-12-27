@@ -876,6 +876,7 @@ function mapIssueRow(row) {
     updatedAt: row.updated_at,
     closedAt: row.closed_at || null,
     hiddenAt: row.hidden_at || null,
+    adminTag: row.admin_tag || '',
     author: { id: row.author_id, displayName: row.author_name, role: row.author_role, avatarVersion: row.author_avatar_version ? Number(row.author_avatar_version) : null },
     closedBy: row.closed_by_id ? { id: row.closed_by_id, displayName: row.closed_by_name } : null,
     hiddenBy: row.hidden_by_id ? { id: row.hidden_by_id, displayName: row.hidden_by_name } : null,
@@ -954,7 +955,7 @@ async function handleListIssues(request, env) {
   else if (sort === 'comments') orderBy = 'comment_count DESC, i.created_at DESC, i.id DESC';
 
   const listResult = await env.DB.prepare(
-    `SELECT i.id, i.title, i.body, i.status, i.created_at, i.updated_at, i.closed_at, i.hidden_at,
+    `SELECT i.id, i.title, i.body, i.status, i.admin_tag, i.created_at, i.updated_at, i.closed_at, i.hidden_at,
             u.id AS author_id, u.display_name AS author_name,
             (SELECT av.updated_at FROM avatar_objects av WHERE av.user_id = u.id) AS author_avatar_version,
             CASE WHEN u.role = 'admin' THEN 'site_admin' WHEN ma.user_id IS NOT NULL THEN 'admin' ELSE 'member' END AS author_role,
@@ -973,6 +974,7 @@ async function handleListIssues(request, env) {
       title: full.title,
       excerpt: makeExcerpt(full.body),
       status: full.status,
+      adminTag: full.adminTag,
       hiddenAt: full.hiddenAt,
       hiddenBy: full.hiddenBy,
       createdAt: full.createdAt,
@@ -999,7 +1001,7 @@ async function handleListIssues(request, env) {
 
 async function loadIssueById(env, issueId) {
   const row = await env.DB.prepare(
-    `SELECT i.id, i.title, i.body, i.status, i.created_at, i.updated_at, i.closed_at, i.hidden_at,
+    `SELECT i.id, i.title, i.body, i.status, i.admin_tag, i.created_at, i.updated_at, i.closed_at, i.hidden_at,
             u.id AS author_id, u.display_name AS author_name,
             (SELECT av.updated_at FROM avatar_objects av WHERE av.user_id = u.id) AS author_avatar_version,
             CASE WHEN u.role = 'admin' THEN 'site_admin' WHEN ma.user_id IS NOT NULL THEN 'admin' ELSE 'member' END AS author_role,
@@ -1133,7 +1135,7 @@ async function handlePublicProfile(request, env, userId) {
                WHERE c.author_id = ? AND (i.hidden_at IS NULL OR ? = 1)) AS comments`
     ).bind(userId, hiddenFlag, userId, hiddenFlag),
     env.DB.prepare(
-      `SELECT id, title, status, hidden_at, created_at
+      `SELECT id, title, status, admin_tag, hidden_at, created_at
        FROM issues WHERE author_id = ? AND (hidden_at IS NULL OR ? = 1)
        ORDER BY created_at DESC, id DESC LIMIT 5`
     ).bind(userId, hiddenFlag),
@@ -1154,7 +1156,7 @@ async function handlePublicProfile(request, env, userId) {
       createdAt: user.created_at,
       stats: { issues: Number(statsRow.issues) || 0, comments: Number(statsRow.comments) || 0 },
       recentIssues: (issuesResult.results || []).map((row) => ({
-        id: row.id, title: row.title, status: row.status, hiddenAt: row.hidden_at || null, createdAt: row.created_at
+        id: row.id, title: row.title, status: row.status, adminTag: row.admin_tag || '', hiddenAt: row.hidden_at || null, createdAt: row.created_at
       })),
       recentComments: (commentsResult.results || []).map((row) => ({
         id: row.id, issueId: row.issue_id, issueTitle: row.issue_title, body: row.body,
@@ -1216,6 +1218,21 @@ async function handleIssueStatus(request, env, issueId, nextStatus) {
     ).bind(now, issueId).run();
   }
   return json({ ok: true });
+}
+
+async function handleSetIssueTag(request, env, issueId) {
+  const auth = await getAuth(request, env);
+  if (!auth) return fail(401, '请先登录后再继续。');
+  if (!isModerator(auth.user)) return fail(403, '只有管理员可以设置议题标签。');
+  const parsed = await readJson(request);
+  if (parsed.error) return parsed.error;
+  if (typeof parsed.body.tag !== 'string') return fail(400, '标签格式不正确。');
+  const tag = parsed.body.tag.replace(/\s+/g, ' ').trim();
+  if (tag.length > 20) return fail(400, '标签最多 20 个字。');
+  const issue = await env.DB.prepare('SELECT id FROM issues WHERE id = ?').bind(issueId).first();
+  if (!issue) return fail(404, '这个议题已经不存在了。');
+  await env.DB.prepare('UPDATE issues SET admin_tag = ? WHERE id = ?').bind(tag, issueId).run();
+  return json({ ok: true, tag });
 }
 
 /* ============================================================
@@ -1711,7 +1728,7 @@ async function route(request, env) {
     if (!Number.isSafeInteger(issueId) || issueId < 1) return fail(404, '这个帖子已经不存在了。');
     return handleDeleteIssue(request, env, issueId);
   }
-  const match = path.match(/^\/api\/issues\/(\d+)\/(comments|close|reopen|hide|unhide|delete)$/);
+  const match = path.match(/^\/api\/issues\/(\d+)\/(comments|close|reopen|hide|unhide|delete|tag)$/);
   if (match) {
     const issueId = Number(match[1]);
     if (!Number.isSafeInteger(issueId) || issueId < 1) return fail(404, '这个议题已经不存在了。');
@@ -1722,6 +1739,7 @@ async function route(request, env) {
     if (match[2] === 'hide' && method === 'POST') return handleSetIssueHidden(request, env, issueId, true);
     if (match[2] === 'unhide' && method === 'POST') return handleSetIssueHidden(request, env, issueId, false);
     if (match[2] === 'delete' && method === 'POST') return handleDeleteIssue(request, env, issueId);
+    if (match[2] === 'tag' && method === 'POST') return handleSetIssueTag(request, env, issueId);
   }
   return fail(404, '接口不存在。');
 }
