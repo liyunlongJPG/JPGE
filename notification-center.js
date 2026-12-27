@@ -10,17 +10,20 @@
     reply: '<path d="m9 17-5-5 5-5"/><path d="M4 12h11a5 5 0 0 1 5 5v1"/>',
     closed: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
     reopened: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>',
+    broadcast: '<path d="m3 11 18-5v12L3 14v-3Z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
     inbox: '<path d="M4 4h16v16H4z"/><path d="M4 13h5l2 3h2l2-3h5"/>'
   };
   const TYPES = {
     comment: { action: '评论了你的议题', label: '评论', icon: ICONS.comment },
     reply: { action: '回复了你的留言', label: '回复', icon: ICONS.reply },
     closed: { action: '关闭了你的议题', label: '关闭议题', icon: ICONS.closed },
-    reopened: { action: '重新开启了你的议题', label: '重新开启议题', icon: ICONS.reopened }
+    reopened: { action: '重新开启了你的议题', label: '重新开启议题', icon: ICONS.reopened },
+    broadcast: { action: '发布了全站信', label: '系统', icon: ICONS.broadcast }
   };
-  let button = null, badge = null, drawer = null, list = null, subtitle = null;
+  let button = null, badge = null, drawer = null, list = null, subtitle = null, tabs = null, broadcastTrigger = null;
   let open = false, authenticated = false, unreadCount = 0, items = [], hasMore = false;
-  let requestSeq = 0, loadingMore = false, refreshing = false;
+  let requestSeq = 0, loadingMore = false, refreshing = false, filter = 'all', canBroadcast = false;
+  let composeBackdrop = null, popupBackdrop = null, popupChecking = false, toastNode = null, toastTimer = null;
 
   function makeIcon(name, size = 18) {
     const svg = document.createElementNS(SVG_NS, 'svg');
@@ -68,7 +71,8 @@
   function setAuthenticated(value) {
     authenticated = Boolean(value);
     if (button) button.hidden = !authenticated;
-    if (!authenticated) { closeDrawer(); setUnread(0); }
+    if (broadcastTrigger) broadcastTrigger.hidden = !authenticated || !canBroadcast;
+    if (!authenticated) { canBroadcast = false; closeDrawer(); closeCompose(); removePopup(); setUnread(0); }
   }
 
   async function refreshUnread() {
@@ -78,7 +82,10 @@
       const result = await request('/api/notifications/unread-count');
       if (!result.ok) { if (result.unauthorized) setAuthenticated(false); return; }
       setAuthenticated(true);
+      canBroadcast = Boolean(result.data.canBroadcast);
+      if (broadcastTrigger) broadcastTrigger.hidden = !canBroadcast;
       setUnread(result.data.unreadCount);
+      checkPendingPopup();
     } finally { refreshing = false; }
   }
 
@@ -115,7 +122,8 @@
   function renderItems() {
     if (!list) return;
     if (!items.length) {
-      showState('inbox', '暂无消息', '有人评论、回复，或管理员关闭、重新开启你的议题时会显示在这里。');
+      const names = { all: '', comment: '评论', reply: '回复', system: '系统' };
+      showState('inbox', filter === 'all' ? '暂无消息' : '暂无' + names[filter] + '消息', filter === 'all' ? '收到的评论、回复和系统通知会显示在这里。' : '切换上方分类查看其他消息。');
       return;
     }
     list.replaceChildren();
@@ -131,12 +139,15 @@
 
   function buildItem(item) {
     const info = TYPES[item.type] || { action: '更新了你的议题', label: '消息', icon: ICONS.bell };
-    const link = el('a', 'nc-item nc-type-' + item.type + (item.readAt ? '' : ' nc-unread'));
-    link.href = '/issue#/issue/' + item.issue.id;
+    const isBroadcast = item.type === 'broadcast' && item.broadcast;
+    const link = el(isBroadcast ? 'div' : 'a', 'nc-item nc-type-' + item.type + (item.readAt ? '' : ' nc-unread'));
     link.dataset.notificationId = String(item.id);
     link.dataset.type = item.type;
-    link.setAttribute('aria-label', info.label + '：' + item.actor.displayName + ' ' + info.action + '《' + item.issue.title + '》');
-    link.addEventListener('click', closeDrawer);
+    if (!isBroadcast) {
+      link.href = '/issue#/issue/' + item.issue.id;
+      link.setAttribute('aria-label', info.label + '：' + item.actor.displayName + ' ' + info.action + '《' + item.issue.title + '》');
+      link.addEventListener('click', closeDrawer);
+    }
     const icon = el('span', 'nc-item-icon');
     icon.appendChild(makeIcon(item.type in TYPES ? item.type : 'bell', 17));
     const main = el('div', 'nc-item-main');
@@ -145,11 +156,14 @@
     heading.appendChild(document.createTextNode(' '));
     heading.appendChild(el('span', '', info.action));
     main.appendChild(heading);
-    if ((item.type === 'comment' || item.type === 'reply') && item.comment && item.comment.excerpt) {
+    if (isBroadcast) {
+      main.appendChild(el('div', 'nc-broadcast-title', item.broadcast.title));
+      if (item.broadcast.excerpt) main.appendChild(el('div', 'nc-item-quote', item.broadcast.excerpt));
+    } else if ((item.type === 'comment' || item.type === 'reply') && item.comment && item.comment.excerpt) {
       main.appendChild(el('div', 'nc-item-quote', item.comment.excerpt));
     }
     const foot = el('div', 'nc-item-foot');
-    foot.appendChild(el('span', 'nc-item-issue', '议题：' + item.issue.title));
+    foot.appendChild(el('span', 'nc-item-issue', isBroadcast ? '全站信 · 系统通知' : '议题：' + item.issue.title));
     foot.appendChild(el('time', 'nc-item-time', formatTime(item.createdAt)));
     main.appendChild(foot);
     link.append(icon, main);
@@ -162,7 +176,7 @@
     const seq = reset ? ++requestSeq : requestSeq;
     if (!reset) { if (loadingMore || !hasMore || !open) return; loadingMore = true; renderItems(); }
     const before = !reset && items.length ? items[items.length - 1].id : null;
-    const result = await request('/api/notifications?limit=20' + (before ? '&before=' + encodeURIComponent(before) : ''));
+    const result = await request('/api/notifications?limit=20&type=' + encodeURIComponent(filter) + (before ? '&before=' + encodeURIComponent(before) : ''));
     if (seq !== requestSeq || !open) return;
     loadingMore = false;
     if (!result.ok) {
@@ -175,7 +189,7 @@
     const incoming = Array.isArray(result.data.notifications) ? result.data.notifications : [];
     items = reset ? incoming : items.concat(incoming);
     hasMore = Boolean(result.data.hasMore);
-    if (subtitle) subtitle.textContent = '收到的评论、回复，以及议题关闭或重新开启的通知';
+    if (subtitle) subtitle.textContent = '评论、回复与系统通知';
     renderItems();
     if (reset) {
       setUnread(result.data.unreadCount);
@@ -193,6 +207,7 @@
     open = true;
     drawer.hidden = false;
     button.setAttribute('aria-expanded', 'true');
+    filter = 'all'; syncTabs();
     items = []; hasMore = false; loadingMore = false; requestSeq++;
     showState('bell', '加载中…', '');
     loadItems(true).catch(() => { if (open) showState('bell', '消息加载失败', '请稍后重试。', () => loadItems(true)); });
@@ -214,9 +229,186 @@
     } else await refreshUnread();
   }
 
+  function showToast(message, isError = false) {
+    if (!toastNode) {
+      toastNode = el('div', 'nc-toast');
+      toastNode.setAttribute('role', 'status');
+      document.body.appendChild(toastNode);
+    }
+    clearTimeout(toastTimer);
+    toastNode.textContent = message;
+    toastNode.className = 'nc-toast' + (isError ? ' is-error' : '');
+    toastNode.hidden = false;
+    requestAnimationFrame(() => { if (toastNode) toastNode.classList.add('show'); });
+    toastTimer = setTimeout(() => { if (toastNode) { toastNode.classList.remove('show'); setTimeout(() => { if (toastNode) toastNode.hidden = true; }, 220); } }, 3600);
+  }
+
+  function createCompose() {
+    composeBackdrop = el('div', 'nc-overlay');
+    composeBackdrop.id = 'broadcastCompose';
+    composeBackdrop.hidden = true;
+    composeBackdrop.innerHTML = [
+      '<section class="nc-compose" role="dialog" aria-modal="true" aria-labelledby="broadcastComposeTitle">',
+      '  <header class="nc-compose-head"><div><strong id="broadcastComposeTitle">发布全站信</strong><span>仅网站管理员和任命的管理员可以发布</span></div><button type="button" class="nc-close" id="broadcastComposeClose" aria-label="关闭发布窗口"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>',
+      '  <form id="broadcastForm" class="nc-compose-form" novalidate>',
+      '    <fieldset class="nc-delivery"><legend>发送方式</legend>',
+      '      <label class="nc-delivery-option"><input type="radio" name="broadcastDelivery" value="inbox" checked><span class="nc-radio-ui"></span><span><strong>消息中心</strong><small>发送到每个人的消息中心，未读时右上角显示红点</small></span></label>',
+      '      <label class="nc-delivery-option"><input type="radio" name="broadcastDelivery" value="popup"><span class="nc-radio-ui"></span><span><strong>全站弹窗</strong><small>向在线登录用户弹出全站通知，确认后不再重复显示</small></span></label>',
+      '    </fieldset>',
+      '    <label class="nc-field"><span>标题</span><input id="broadcastTitle" type="text" maxlength="50" autocomplete="off" placeholder="输入全站信标题"></label>',
+      '    <label class="nc-field"><span>正文</span><textarea id="broadcastBody" maxlength="1000" rows="6" placeholder="输入通知正文…"></textarea></label>',
+      '    <div class="nc-form-meta"><span id="broadcastTitleCount">0 / 50</span><span id="broadcastBodyCount">0 / 1000</span></div>',
+      '    <div class="nc-form-error" id="broadcastError" hidden></div>',
+      '    <footer class="nc-compose-foot"><button type="button" class="nc-btn-secondary" id="broadcastCancel">取消</button><button type="submit" class="nc-btn-primary" id="broadcastSubmit">发布</button></footer>',
+      '  </form>',
+      '</section>'
+    ].join('');
+    document.body.appendChild(composeBackdrop);
+    const form = composeBackdrop.querySelector('#broadcastForm');
+    const title = composeBackdrop.querySelector('#broadcastTitle');
+    const body = composeBackdrop.querySelector('#broadcastBody');
+    const error = composeBackdrop.querySelector('#broadcastError');
+    const submit = composeBackdrop.querySelector('#broadcastSubmit');
+    const updateCounts = () => {
+      composeBackdrop.querySelector('#broadcastTitleCount').textContent = title.value.length + ' / 50';
+      composeBackdrop.querySelector('#broadcastBodyCount').textContent = body.value.length + ' / 1000';
+    };
+    const showError = (message) => { error.textContent = message; error.hidden = !message; };
+    title.addEventListener('input', () => { showError(''); updateCounts(); });
+    body.addEventListener('input', () => { showError(''); updateCounts(); });
+    composeBackdrop.querySelector('#broadcastComposeClose').addEventListener('click', closeCompose);
+    composeBackdrop.querySelector('#broadcastCancel').addEventListener('click', closeCompose);
+    composeBackdrop.addEventListener('click', (event) => { if (event.target === composeBackdrop) closeCompose(); });
+    let sending = false;
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (sending) return;
+      const deliveryInput = form.querySelector('input[name="broadcastDelivery"]:checked');
+      const delivery = deliveryInput ? deliveryInput.value : '';
+      const cleanTitle = title.value.replace(/\s+/g, ' ').trim();
+      const cleanBody = body.value.replace(/\r\n?/g, '\n').trim();
+      if (!cleanTitle) { showError('请填写标题。'); title.focus(); return; }
+      if (cleanTitle.length > 50) { showError('标题最多 50 个字。'); title.focus(); return; }
+      if (!cleanBody) { showError('请填写正文。'); body.focus(); return; }
+      if (cleanBody.length > 1000) { showError('正文最多 1000 个字。'); body.focus(); return; }
+      sending = true; submit.disabled = true; submit.textContent = '发布中…'; showError('');
+      const result = await request('/api/broadcasts', { method: 'POST', body: { delivery, title: cleanTitle, body: cleanBody } });
+      sending = false; submit.disabled = false; submit.textContent = '发布';
+      if (!result.ok) {
+        if (result.unauthorized) setAuthenticated(false);
+        showError(result.error || '发布失败，请稍后重试。');
+        return;
+      }
+      form.reset(); updateCounts(); closeCompose();
+      const count = Number(result.data.recipients) || 0;
+      showToast(delivery === 'inbox' ? '已发送到 ' + count + ' 位用户的消息中心' : '全站弹窗已发布');
+      if (delivery === 'popup') setTimeout(checkPendingPopup, 350);
+    });
+  }
+
+  function openCompose() {
+    if (!composeBackdrop || !authenticated || !canBroadcast) return;
+    closeDrawer();
+    composeBackdrop.hidden = false;
+    const form = composeBackdrop.querySelector('#broadcastForm');
+    form.reset();
+    composeBackdrop.querySelector('#broadcastError').hidden = true;
+    composeBackdrop.querySelector('#broadcastTitleCount').textContent = '0 / 50';
+    composeBackdrop.querySelector('#broadcastBodyCount').textContent = '0 / 1000';
+    setTimeout(() => { const input = composeBackdrop && composeBackdrop.querySelector('#broadcastTitle'); if (input && !composeBackdrop.hidden) input.focus(); }, 30);
+  }
+
+  function closeCompose() {
+    if (composeBackdrop) composeBackdrop.hidden = true;
+  }
+
+  function removePopup() {
+    if (popupBackdrop) { popupBackdrop.remove(); popupBackdrop = null; }
+  }
+
+  async function checkPendingPopup() {
+    if (!authenticated || popupChecking || popupBackdrop) return;
+    popupChecking = true;
+    try {
+      const result = await request('/api/broadcasts/pending');
+      if (!result.ok) { if (result.unauthorized) setAuthenticated(false); return; }
+      if (authenticated && !popupBackdrop && result.data.popup) showPopup(result.data.popup);
+    } finally { popupChecking = false; }
+  }
+
+  function showPopup(popup) {
+    removePopup();
+    const overlay = el('div', 'nc-popup-overlay');
+    overlay.id = 'broadcastPopup';
+    const dialog = el('section', 'nc-popup-dialog');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-labelledby', 'broadcastPopupTitle');
+    const kicker = el('div', 'nc-popup-kicker');
+    kicker.append(makeIcon('broadcast', 17), document.createTextNode('全站通知'));
+    const title = el('h2', 'nc-popup-title', popup.title);
+    title.id = 'broadcastPopupTitle';
+    const meta = el('div', 'nc-popup-meta', '发布人：' + popup.actor.displayName + ' · ' + formatTime(popup.createdAt));
+    const body = el('div', 'nc-popup-body', popup.body);
+    body.id = 'broadcastPopupBody';
+    const error = el('div', 'nc-popup-error');
+    error.hidden = true;
+    const foot = el('footer', 'nc-popup-foot');
+    const dismiss = el('button', 'nc-btn-primary', '我知道了');
+    dismiss.type = 'button';
+    dismiss.id = 'broadcastPopupDismiss';
+    let sending = false;
+    dismiss.addEventListener('click', async () => {
+      if (sending) return;
+      sending = true; dismiss.disabled = true; dismiss.textContent = '确认中…'; error.hidden = true;
+      const result = await request('/api/broadcasts/' + popup.id + '/seen', { method: 'POST', body: {} });
+      if (!result.ok) {
+        sending = false; dismiss.disabled = false; dismiss.textContent = '我知道了';
+        error.textContent = result.error || '确认失败，请稍后重试。'; error.hidden = false;
+        return;
+      }
+      removePopup();
+      checkPendingPopup();
+    });
+    foot.appendChild(dismiss);
+    dialog.append(kicker, title, meta, body, error, foot);
+    overlay.appendChild(dialog);
+    document.body.appendChild(overlay);
+    popupBackdrop = overlay;
+    setTimeout(() => { if (popupBackdrop === overlay) dismiss.focus(); }, 30);
+  }
+
+  function syncTabs() {
+    if (!tabs) return;
+    tabs.querySelectorAll('.nc-tab').forEach((tab) => {
+      const active = tab.dataset.filter === filter;
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+  }
+
+  function selectFilter(value) {
+    if (!['all', 'comment', 'reply', 'system'].includes(value) || value === filter) return;
+    filter = value;
+    syncTabs();
+    if (!open) return;
+    items = []; hasMore = false; loadingMore = false; requestSeq++;
+    showState('bell', '加载中…', '');
+    loadItems(true).catch(() => { if (open) showState('bell', '消息加载失败', '请稍后重试。', () => loadItems(true)); });
+  }
+
   function init() {
     const mount = document.getElementById('notificationCenterMount');
     if (!mount) return;
+    broadcastTrigger = el('button', 'nc-broadcast-trigger');
+    broadcastTrigger.type = 'button';
+    broadcastTrigger.id = 'broadcastComposeBtn';
+    broadcastTrigger.hidden = true;
+    broadcastTrigger.setAttribute('aria-label', '发布全站信');
+    broadcastTrigger.title = '发布全站信';
+    broadcastTrigger.append(makeIcon('broadcast', 17), el('span', 'nc-broadcast-label', '全站信'));
+    broadcastTrigger.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); openCompose(); });
+    mount.appendChild(broadcastTrigger);
     button = el('button', 'nc-bell');
     button.type = 'button';
     button.id = 'notificationBellBtn';
@@ -242,7 +434,7 @@
     const copy = el('div', 'nc-head-copy');
     const title = el('strong', 'nc-title', '消息中心');
     title.id = 'notificationDrawerTitle';
-    subtitle = el('span', 'nc-subtitle', '收到的评论、回复，以及议题状态变更');
+    subtitle = el('span', 'nc-subtitle', '评论、回复与系统通知');
     copy.append(title, subtitle);
     const close = el('button', 'nc-close');
     close.type = 'button';
@@ -250,13 +442,29 @@
     close.appendChild(makeIcon('close', 17));
     close.addEventListener('click', closeDrawer);
     head.append(copy, close);
+    tabs = el('div', 'nc-tabs');
+    tabs.setAttribute('role', 'tablist');
+    tabs.setAttribute('aria-label', '消息分类');
+    [['all', '全部'], ['comment', '评论'], ['reply', '回复'], ['system', '系统']].forEach(([value, label]) => {
+      const tab = el('button', 'nc-tab' + (value === filter ? ' active' : ''), label);
+      tab.type = 'button';
+      tab.dataset.filter = value;
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', value === filter ? 'true' : 'false');
+      tab.addEventListener('click', () => selectFilter(value));
+      tabs.appendChild(tab);
+    });
     list = el('div', 'nc-list');
     list.setAttribute('aria-live', 'polite');
-    drawer.append(head, list);
+    drawer.append(head, tabs, list);
     drawer.setAttribute('aria-labelledby', title.id);
     document.body.appendChild(drawer);
     document.addEventListener('click', (event) => { if (open && !drawer.contains(event.target) && !button.contains(event.target)) closeDrawer(); });
-    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && open) { closeDrawer(); button.focus(); } });
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (composeBackdrop && !composeBackdrop.hidden) { closeCompose(); return; }
+      if (open) { closeDrawer(); button.focus(); }
+    });
 
     const authArea = document.getElementById('authArea');
     if (authArea && typeof MutationObserver === 'function') {
@@ -265,6 +473,7 @@
     }
     window.addEventListener('focus', tick);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+    createCompose();
     refreshUnread();
     setInterval(tick, POLL_MS);
   }
