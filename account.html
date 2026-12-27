@@ -1106,6 +1106,7 @@
       *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
     }
   </style>
+  <link rel="stylesheet" href="/notification-center.css">
 </head>
 <body>
   <header class="site-header">
@@ -1135,6 +1136,7 @@
         <button type="button" class="icon-btn" id="themeToggle" aria-label="切换浅色或深色主题" title="切换主题">
           <span id="themeIcon"></span>
         </button>
+        <div id="notificationCenterMount" class="nc-header-mount"></div>
         <div class="auth-area" id="authArea"></div>
       </div>
     </div>
@@ -4701,5 +4703,6 @@
   initApp();
 })();
   </script>
+  <script src="/notification-center.js" defer></script>
 </body>
 </html>
