@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="issue提交区">
+  <meta name="description" content="GunWright">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%233157f6'/%3E%3Cstop offset='1' stop-color='%236381ff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath d='M8.2 6.2h12.4a3.6 3.6 0 0 1 3.6 3.6v9a3.6 3.6 0 0 1-3.6 3.6h-4.9L10 25.8V22.4H8.2a3.6 3.6 0 0 1-3.6-3.6v-9a3.6 3.6 0 0 1 3.6-3.6Z' fill='white'/%3E%3Ccircle cx='11.6' cy='14.4' r='1.45' fill='%233157f6' opacity='.55'/%3E%3Ccircle cx='16.4' cy='14.4' r='1.45' fill='%233157f6' opacity='.78'/%3E%3Ccircle cx='21.2' cy='14.4' r='1.45' fill='%233157f6'/%3E%3C/svg%3E">
-  <title>issue提交区</title>
+  <title>GunWright</title>
   <script>
     (function () {
       try {
@@ -1121,7 +1121,7 @@
 <body>
   <header class="site-header">
     <div class="container header-inner">
-      <a class="brand" href="/" aria-label="issue提交区首页">
+      <a class="brand" href="/" aria-label="GunWright首页">
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
             <path d="M8.2 6.2h12.4a3.6 3.6 0 0 1 3.6 3.6v9a3.6 3.6 0 0 1-3.6 3.6h-4.9L10 25.8V22.4H8.2a3.6 3.6 0 0 1-3.6-3.6v-9a3.6 3.6 0 0 1 3.6-3.6Z" fill="currentColor"/>
@@ -1130,7 +1130,7 @@
             <circle cx="21.2" cy="14.4" r="1.45" fill="white"/>
           </svg>
         </span>
-        <span class="brand-word site-name"><strong>issue提交区</strong></span>
+        <span class="brand-word site-name"><strong>GunWright</strong></span>
       </a>
       <nav class="main-nav" aria-label="议题筛选">
         <a class="nav-link" href="#/" data-nav="all">全部议题</a>
@@ -2514,7 +2514,7 @@
       currentIssueId = null;
       currentResource = null;
       currentResourceId = null;
-      document.title = '蓝图列表 · issue提交区';
+      document.title = '蓝图列表 · GunWright';
       syncNav();
       window.scrollTo({ top: 0, behavior: 'auto' });
       loadResources(route.page);
@@ -2526,7 +2526,7 @@
       currentIssue = null;
       currentIssueId = null;
       currentResourceId = route.id;
-      document.title = '资源 #' + route.id + ' · issue提交区';
+      document.title = '资源 #' + route.id + ' · GunWright';
       syncNav();
       window.scrollTo({ top: 0, behavior: 'auto' });
       loadResourceDetail(route.id);
@@ -2537,7 +2537,7 @@
       detailRequestSeq++;
       currentIssue = null;
       currentIssueId = null;
-      document.title = '账号管理 · issue提交区';
+      document.title = '账号管理 · GunWright';
       const params = accountParams();
       const mode = params.get('mode');
       if (verificationTimer) { clearInterval(verificationTimer); verificationTimer = null; }
@@ -2569,7 +2569,7 @@
       detailRequestSeq++;
       currentIssue = null;
       currentIssueId = null;
-      document.title = '网站测试面板 · issue提交区';
+      document.title = '网站测试面板 · GunWright';
       ensureToolboxLoaded();
       syncNav();
       window.scrollTo({ top: 0, behavior: 'auto' });
@@ -2600,7 +2600,7 @@
     currentIssueId = null;
     $('searchInput').value = filterState.query;
     $('sortSelect').value = filterState.sort;
-    document.title = 'issue提交区';
+    document.title = 'GunWright';
     renderStats();
     renderList();
     syncNav();
@@ -3555,7 +3555,7 @@
 
   function renderDetailLoading(id) {
     currentIssueId = id;
-    document.title = '加载中… · issue提交区';
+    document.title = '加载中… · GunWright';
     const card = el('div', 'detail-loading-card');
     card.setAttribute('role', 'status');
     card.append(el('span', 'spinner'), el('strong', '', '正在加载议题详情与回复…'));
@@ -3564,7 +3564,7 @@
 
   function renderDetailError(id) {
     currentIssueId = id;
-    document.title = '加载失败 · issue提交区';
+    document.title = '加载失败 · GunWright';
     const card = el('div', 'detail-loading-card');
     card.append(makeIcon('alert', 26), el('strong', '', '议题加载失败'), el('span', '', detailError || '请检查网络后重试。'));
     const retry = el('button', 'btn btn-primary btn-sm');
@@ -3577,7 +3577,7 @@
 
   function renderDetailView(issue) {
     currentIssueId = issue.id;
-    document.title = issue.title + ' · issue提交区';
+    document.title = issue.title + ' · GunWright';
     const mount = $('detailMount');
     const topbar = buildDetailTopbar();
     const layout = el('div', 'detail-layout');
