@@ -1297,8 +1297,8 @@ async function handleDeleteIssue(request, env, issueId) {
 
 async function countVisibleUnreadNotifications(env, auth) {
   const row = await env.DB.prepare(
-    `SELECT COUNT(*) AS count FROM notifications n JOIN issues i ON i.id = n.issue_id
-     WHERE n.user_id = ? AND n.read_at IS NULL AND (i.hidden_at IS NULL OR ? = 1)`
+    `SELECT COUNT(*) AS count FROM notifications n LEFT JOIN issues i ON i.id = n.issue_id
+     WHERE n.user_id = ? AND n.read_at IS NULL AND (n.type = 'broadcast' OR i.hidden_at IS NULL OR ? = 1)`
   ).bind(auth.user.id, isModerator(auth.user) ? 1 : 0).first();
   return Number(row && row.count) || 0;
 }
@@ -1307,7 +1307,7 @@ async function countVisibleUnreadNotifications(env, auth) {
 async function handleUnreadNotificationCount(request, env) {
   const auth = await getAuth(request, env);
   if (!auth) return fail(401, '请先登录后再查看消息。');
-  return json({ unreadCount: await countVisibleUnreadNotifications(env, auth) });
+  return json({ unreadCount: await countVisibleUnreadNotifications(env, auth), canBroadcast: isModerator(auth.user) });
 }
 
 /** GET /api/notifications?limit=30&before=<id> —— 当前用户的消息，按最新排序 */
@@ -1319,31 +1319,41 @@ async function handleListNotifications(request, env) {
   const limit = Number.isFinite(rawLimit) ? Math.min(50, Math.max(1, rawLimit)) : 30;
   const rawBefore = Number.parseInt(url.searchParams.get('before') || '', 10);
   const before = Number.isSafeInteger(rawBefore) && rawBefore > 0 ? rawBefore : null;
+  const rawType = url.searchParams.get('type') || 'all';
+  const category = rawType === 'comment' || rawType === 'reply' || rawType === 'system' ? rawType : 'all';
   const canSeeHidden = isModerator(auth.user) ? 1 : 0;
+  const conditions = ['n.user_id = ?', "(n.type = 'broadcast' OR i.hidden_at IS NULL OR ? = 1)"];
+  const binds = [auth.user.id, canSeeHidden];
+  if (category === 'comment' || category === 'reply') { conditions.push('n.type = ?'); binds.push(category); }
+  else if (category === 'system') conditions.push("n.type IN ('closed', 'reopened', 'broadcast')");
+  if (before) { conditions.push('n.id < ?'); binds.push(before); }
+  binds.push(limit + 1);
   const rows = await env.DB.prepare(
     `SELECT n.id, n.type, n.issue_id, n.comment_id, n.created_at, n.read_at,
             a.id AS actor_id, a.display_name AS actor_name,
             i.title AS issue_title, i.status AS issue_status,
-            c.body AS comment_body
+            c.body AS comment_body, b.id AS broadcast_id, b.title AS broadcast_title, b.body AS broadcast_body
      FROM notifications n
-     JOIN issues i ON i.id = n.issue_id
+     LEFT JOIN issues i ON i.id = n.issue_id
      LEFT JOIN users a ON a.id = n.actor_id
      LEFT JOIN comments c ON c.id = n.comment_id
-     WHERE n.user_id = ? AND (i.hidden_at IS NULL OR ? = 1)${before ? ' AND n.id < ?' : ''}
+     LEFT JOIN broadcasts b ON b.id = n.broadcast_id
+     WHERE ${conditions.join(' AND ')}
      ORDER BY n.created_at DESC, n.id DESC LIMIT ?`
-  ).bind(...[auth.user.id, canSeeHidden, ...(before ? [before] : []), limit + 1]).all();
+  ).bind(...binds).all();
   const all = rows.results || [];
   const hasMore = all.length > limit;
   const notifications = all.slice(0, limit).map((row) => ({
     id: Number(row.id),
     type: row.type,
     actor: { id: row.actor_id ? Number(row.actor_id) : null, displayName: row.actor_name || '已注销用户' },
-    issue: { id: Number(row.issue_id), title: row.issue_title, status: row.issue_status },
+    issue: row.issue_id ? { id: Number(row.issue_id), title: row.issue_title, status: row.issue_status } : null,
     comment: row.comment_id ? { id: Number(row.comment_id), excerpt: makeExcerpt(row.comment_body || '', 160) } : null,
+    broadcast: row.broadcast_id ? { id: Number(row.broadcast_id), title: row.broadcast_title, excerpt: makeExcerpt(row.broadcast_body || '', 160) } : null,
     createdAt: Number(row.created_at),
     readAt: row.read_at ? Number(row.read_at) : null
   }));
-  return json({ notifications, unreadCount: await countVisibleUnreadNotifications(env, auth), hasMore });
+  return json({ notifications, unreadCount: await countVisibleUnreadNotifications(env, auth), hasMore, category });
 }
 
 /** POST /api/notifications/read —— 打开消息中心后，将自己的全部通知标为已读 */
@@ -1354,6 +1364,78 @@ async function handleReadNotifications(request, env) {
   const now = nowMs();
   await env.DB.prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL').bind(now, auth.user.id).run();
   return json({ ok: true, readAt: now, unreadCount: 0 });
+}
+
+/* ============================================================
+ * 全站信：仅网站管理员和任命的管理员可发布。
+ * delivery=inbox 写入每个注册用户的消息中心；delivery=popup 由在线登录用户逐一确认。
+ * ============================================================ */
+
+async function handleCreateBroadcast(request, env) {
+  const auth = await getAuth(request, env);
+  if (!auth) return fail(401, '请先登录后再继续。');
+  if (!isModerator(auth.user)) return fail(403, '只有管理员可以发布全站信。');
+  const parsed = await readJson(request);
+  if (parsed.error) return parsed.error;
+  const delivery = parsed.body.delivery;
+  if (delivery !== 'inbox' && delivery !== 'popup') return fail(400, '请选择消息中心或全站弹窗。');
+  if (typeof parsed.body.title !== 'string' || typeof parsed.body.body !== 'string') return fail(400, '请填写标题和正文。');
+  const title = parsed.body.title.replace(/\s+/g, ' ').trim();
+  const body = parsed.body.body.replace(/\r\n?/g, '\n').trim();
+  if (!title) return fail(400, '请填写标题。');
+  if (title.length > 50) return fail(400, '标题最多 50 个字。');
+  if (!body) return fail(400, '请填写正文。');
+  if (body.length > 1000) return fail(400, '正文最多 1000 个字。');
+  const now = nowMs();
+  let result;
+  try {
+    result = await env.DB.prepare(
+      'INSERT INTO broadcasts (title, body, delivery, created_by, created_at) VALUES (?, ?, ?, ?, ?)'
+    ).bind(title, body, delivery, auth.user.id, now).run();
+  } catch (err) { console.error('Broadcast insert failed', err); return fail(503, '发布失败，请稍后重试。'); }
+  const broadcastId = Number(result.meta.last_row_id);
+  if (!Number.isSafeInteger(broadcastId) || broadcastId < 1) return fail(503, '发布失败，请稍后重试。');
+  let recipients = 0;
+  if (delivery === 'inbox') {
+    try {
+      const delivered = await env.DB.prepare(
+        `INSERT INTO notifications (user_id, actor_id, issue_id, comment_id, broadcast_id, type, created_at)
+         SELECT id, ?, NULL, NULL, ?, 'broadcast', ? FROM users`
+      ).bind(auth.user.id, broadcastId, now).run();
+      recipients = Number(delivered.meta.changes) || 0;
+    } catch (err) {
+      console.error('Broadcast delivery failed', broadcastId, err);
+      try { await env.DB.prepare('DELETE FROM broadcasts WHERE id = ?').bind(broadcastId).run(); } catch (cleanupErr) { console.error('Broadcast rollback failed', cleanupErr); }
+      return fail(503, '发布失败，请稍后重试。');
+    }
+  } else {
+    const countRow = await env.DB.prepare('SELECT COUNT(*) AS count FROM users').first();
+    recipients = Number(countRow && countRow.count) || 0;
+  }
+  return json({ ok: true, broadcast: { id: broadcastId, title, body, delivery, createdAt: now, actor: { id: auth.user.id, displayName: auth.user.displayName } }, recipients }, 201);
+}
+
+async function handlePendingPopup(request, env) {
+  const auth = await getAuth(request, env);
+  if (!auth) return fail(401, '请先登录后再查看消息。');
+  const row = await env.DB.prepare(
+    `SELECT b.id, b.title, b.body, b.created_at, a.display_name AS actor_name
+     FROM broadcasts b LEFT JOIN users a ON a.id = b.created_by
+     WHERE b.delivery = 'popup' AND NOT EXISTS (
+       SELECT 1 FROM broadcast_receipts r WHERE r.broadcast_id = b.id AND r.user_id = ?
+     ) ORDER BY b.created_at ASC, b.id ASC LIMIT 1`
+  ).bind(auth.user.id).first();
+  return json({ popup: row ? { id: Number(row.id), title: row.title, body: row.body, createdAt: Number(row.created_at), actor: { displayName: row.actor_name || '管理员' } } : null });
+}
+
+async function handlePopupSeen(request, env, broadcastId) {
+  const auth = await getAuth(request, env);
+  if (!auth) return fail(401, '请先登录后再继续。');
+  if (!sameOrigin(request)) return fail(403, '跨站请求被拒绝。');
+  const broadcast = await env.DB.prepare("SELECT id FROM broadcasts WHERE id = ? AND delivery = 'popup'").bind(broadcastId).first();
+  if (!broadcast) return fail(404, '这份全站通知不存在。');
+  await env.DB.prepare('INSERT OR IGNORE INTO broadcast_receipts (broadcast_id, user_id, seen_at) VALUES (?, ?, ?)').bind(broadcastId, auth.user.id, nowMs()).run();
+  return json({ ok: true });
 }
 
 /* ============================================================
@@ -1787,6 +1869,14 @@ async function route(request, env) {
   if (path === '/api/notifications/unread-count' && method === 'GET') return handleUnreadNotificationCount(request, env);
   if (path === '/api/notifications' && method === 'GET') return handleListNotifications(request, env);
   if (path === '/api/notifications/read' && method === 'POST') return handleReadNotifications(request, env);
+  if (path === '/api/broadcasts' && method === 'POST') return handleCreateBroadcast(request, env);
+  if (path === '/api/broadcasts/pending' && method === 'GET') return handlePendingPopup(request, env);
+  const broadcastSeenMatch = path.match(/^\/api\/broadcasts\/(\d+)\/seen$/);
+  if (broadcastSeenMatch && method === 'POST') {
+    const broadcastId = Number(broadcastSeenMatch[1]);
+    if (!Number.isSafeInteger(broadcastId) || broadcastId < 1) return fail(404, '这份全站通知不存在。');
+    return handlePopupSeen(request, env, broadcastId);
+  }
   const roleMatch = path.match(/^\/api\/admin\/users\/(\d+)\/role$/);
   if (roleMatch && method === 'POST') {
     const targetId = Number(roleMatch[1]);
