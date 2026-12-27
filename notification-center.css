@@ -155,3 +155,27 @@ html[data-theme="dark"] .nc-form-error, html[data-theme="dark"] .nc-popup-error 
 @media (max-width: 380px) {
   body:has(#broadcastComposeBtn:not([hidden])) .header-account .account-name { display: none; }
 }
+
+/* 已发布的全站弹窗管理 */
+.nc-popup-history { padding: 16px 22px 21px; border-top: 1px solid var(--nc-line); background: var(--nc-soft); }
+.nc-popup-history-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 9px; }
+.nc-popup-history-head strong { color: var(--nc-ink); font-size: 13px; font-weight: 750; }
+.nc-popup-history-head span { color: var(--nc-muted); font-size: 11px; line-height: 1.5; }
+.nc-popup-history-list { display: flex; flex-direction: column; gap: 7px; max-height: 188px; overflow-y: auto; overscroll-behavior: contain; }
+.nc-popup-history-empty { padding: 15px 10px; border: 1px dashed var(--nc-line); border-radius: 12px; color: var(--nc-muted); text-align: center; font-size: 12.5px; line-height: 1.6; }
+.nc-popup-history-empty.is-error { color: #d92d3f; }
+.nc-popup-history-item { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 9px 10px 9px 12px; border: 1px solid var(--nc-line); border-radius: 12px; background: var(--nc-surface); }
+.nc-popup-history-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.nc-popup-history-title { color: var(--nc-ink); font-size: 13px; font-weight: 700; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nc-popup-history-meta { color: var(--nc-muted); font-size: 11px; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nc-popup-delete { height: 31px; padding: 0 11px; flex-shrink: 0; border: 1px solid rgba(217, 45, 63, .26); border-radius: 9px; background: transparent; color: #c52b3c; font: inherit; font-size: 12px; font-weight: 700; line-height: 1; white-space: nowrap; cursor: pointer; transition: background-color .15s ease, border-color .15s ease, color .15s ease; }
+.nc-popup-delete:hover { background: rgba(217, 45, 63, .09); border-color: rgba(217, 45, 63, .5); }
+.nc-popup-delete.confirming { background: #d92d3f; border-color: #d92d3f; color: #fff; }
+.nc-popup-delete:disabled { opacity: .6; cursor: default; }
+html[data-theme="dark"] .nc-popup-delete { color: #ff9aa2; border-color: rgba(255, 135, 145, .3); }
+html[data-theme="dark"] .nc-popup-delete:hover { background: rgba(255, 135, 145, .1); }
+html[data-theme="dark"] .nc-popup-delete.confirming { background: #c83242; color: #fff; }
+@media (max-width: 640px) {
+  .nc-popup-history { padding: 14px 17px 18px; }
+  .nc-popup-history-list { max-height: 160px; }
+}
