@@ -884,6 +884,15 @@ function mapIssueRow(row) {
   };
 }
 
+async function createNotification(env, { userId, actorId, issueId, commentId = null, type, createdAt }) {
+  if (!userId || Number(userId) === Number(actorId)) return;
+  try {
+    await env.DB.prepare(
+      'INSERT INTO notifications (user_id, actor_id, issue_id, comment_id, type, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).bind(userId, actorId, issueId, commentId, type, createdAt).run();
+  } catch (err) { console.error('Notification insert failed', type, issueId, err); }
+}
+
 /**
  * GET /api/issues
  * 服务端分页、筛选、搜索、排序。只返回当前页议题元数据，不附带任何留言内容。
@@ -1084,14 +1093,15 @@ async function handleCreateComment(request, env, issueId) {
   if (parsed.error) return parsed.error;
   const body = checkText(parsed.body.body, 'comment');
   if (!body.ok) return fail(400, body.error);
-  const issue = await env.DB.prepare('SELECT id, status, hidden_at FROM issues WHERE id = ?').bind(issueId).first();
+  const issue = await env.DB.prepare('SELECT id, status, hidden_at, author_id FROM issues WHERE id = ?').bind(issueId).first();
   if (!issue) return fail(404, '这个议题已经不存在了。');
   if (issue.hidden_at && !isAdmin) return fail(404, '这个议题已经不存在了。');
   let parentId = null;
+  let parent = null;
   if (parsed.body.parentId !== undefined && parsed.body.parentId !== null && parsed.body.parentId !== '') {
     const candidate = Number(parsed.body.parentId);
     if (!Number.isSafeInteger(candidate) || candidate < 1) return fail(400, '要回复的留言不存在。');
-    const parent = await env.DB.prepare('SELECT id, issue_id FROM comments WHERE id = ?').bind(candidate).first();
+    parent = await env.DB.prepare('SELECT id, issue_id, author_id FROM comments WHERE id = ?').bind(candidate).first();
     if (!parent || parent.issue_id !== issueId) return fail(400, '要回复的留言不存在或不属于这个议题。');
     parentId = candidate;
   }
@@ -1110,7 +1120,13 @@ async function handleCreateComment(request, env, issueId) {
     return fail(403, '该议题已关闭，只有管理员可以继续留言。');
   }
   await env.DB.prepare('UPDATE issues SET updated_at = ? WHERE id = ?').bind(now, issueId).run();
-  return json({ ok: true, comment: { id: Number(result.meta.last_row_id), isAdmin, createdAt: now, parentId } }, 201);
+  const commentId = Number(result.meta.last_row_id);
+  if (parentId) {
+    if (parent && parent.author_id) await createNotification(env, { userId: parent.author_id, actorId: auth.user.id, issueId, commentId, type: 'reply', createdAt: now });
+  } else if (issue.author_id) {
+    await createNotification(env, { userId: issue.author_id, actorId: auth.user.id, issueId, commentId, type: 'comment', createdAt: now });
+  }
+  return json({ ok: true, comment: { id: commentId, isAdmin, createdAt: now, parentId } }, 201);
 }
 
 /* ============================================================
@@ -1204,19 +1220,23 @@ async function handleIssueStatus(request, env, issueId, nextStatus) {
   const auth = await getAuth(request, env);
   if (!auth) return fail(401, '请先登录后再继续。');
   if (!isModerator(auth.user)) return fail(403, '只有管理员可以更改议题状态。');
-  const issue = await env.DB.prepare('SELECT id, status FROM issues WHERE id = ?').bind(issueId).first();
+  const issue = await env.DB.prepare('SELECT id, status, author_id FROM issues WHERE id = ?').bind(issueId).first();
   if (!issue) return fail(404, '这个议题已经不存在了。');
   if (issue.status === nextStatus) return json({ ok: true, unchanged: true });
   const now = nowMs();
+  let changed = false;
   if (nextStatus === 'closed') {
-    await env.DB.prepare(
+    const result = await env.DB.prepare(
       `UPDATE issues SET status = 'closed', closed_at = ?, closed_by = ?, updated_at = ? WHERE id = ? AND status = 'open'`
     ).bind(now, auth.user.id, now, issueId).run();
+    changed = Boolean(result.meta.changes);
   } else {
-    await env.DB.prepare(
+    const result = await env.DB.prepare(
       `UPDATE issues SET status = 'open', closed_at = NULL, closed_by = NULL, updated_at = ? WHERE id = ? AND status = 'closed'`
     ).bind(now, issueId).run();
+    changed = Boolean(result.meta.changes);
   }
+  if (changed && issue.author_id) await createNotification(env, { userId: issue.author_id, actorId: auth.user.id, issueId, type: nextStatus === 'closed' ? 'closed' : 'reopened', createdAt: now });
   return json({ ok: true });
 }
 
@@ -1269,6 +1289,71 @@ async function handleDeleteIssue(request, env, issueId) {
     env.DB.prepare('DELETE FROM issues WHERE id = ?').bind(issueId)
   ]);
   return json({ ok: true, deletedId: issueId });
+}
+
+/* ============================================================
+ * 消息中心：仅返回当前登录用户自己的通知。
+ * ============================================================ */
+
+async function countVisibleUnreadNotifications(env, auth) {
+  const row = await env.DB.prepare(
+    `SELECT COUNT(*) AS count FROM notifications n JOIN issues i ON i.id = n.issue_id
+     WHERE n.user_id = ? AND n.read_at IS NULL AND (i.hidden_at IS NULL OR ? = 1)`
+  ).bind(auth.user.id, isModerator(auth.user) ? 1 : 0).first();
+  return Number(row && row.count) || 0;
+}
+
+/** GET /api/notifications/unread-count —— 右上角红点的轻量轮询接口 */
+async function handleUnreadNotificationCount(request, env) {
+  const auth = await getAuth(request, env);
+  if (!auth) return fail(401, '请先登录后再查看消息。');
+  return json({ unreadCount: await countVisibleUnreadNotifications(env, auth) });
+}
+
+/** GET /api/notifications?limit=30&before=<id> —— 当前用户的消息，按最新排序 */
+async function handleListNotifications(request, env) {
+  const auth = await getAuth(request, env);
+  if (!auth) return fail(401, '请先登录后再查看消息。');
+  const url = new URL(request.url);
+  const rawLimit = Number.parseInt(url.searchParams.get('limit') || '30', 10);
+  const limit = Number.isFinite(rawLimit) ? Math.min(50, Math.max(1, rawLimit)) : 30;
+  const rawBefore = Number.parseInt(url.searchParams.get('before') || '', 10);
+  const before = Number.isSafeInteger(rawBefore) && rawBefore > 0 ? rawBefore : null;
+  const canSeeHidden = isModerator(auth.user) ? 1 : 0;
+  const rows = await env.DB.prepare(
+    `SELECT n.id, n.type, n.issue_id, n.comment_id, n.created_at, n.read_at,
+            a.id AS actor_id, a.display_name AS actor_name,
+            i.title AS issue_title, i.status AS issue_status,
+            c.body AS comment_body
+     FROM notifications n
+     JOIN issues i ON i.id = n.issue_id
+     LEFT JOIN users a ON a.id = n.actor_id
+     LEFT JOIN comments c ON c.id = n.comment_id
+     WHERE n.user_id = ? AND (i.hidden_at IS NULL OR ? = 1)${before ? ' AND n.id < ?' : ''}
+     ORDER BY n.created_at DESC, n.id DESC LIMIT ?`
+  ).bind(...[auth.user.id, canSeeHidden, ...(before ? [before] : []), limit + 1]).all();
+  const all = rows.results || [];
+  const hasMore = all.length > limit;
+  const notifications = all.slice(0, limit).map((row) => ({
+    id: Number(row.id),
+    type: row.type,
+    actor: { id: row.actor_id ? Number(row.actor_id) : null, displayName: row.actor_name || '已注销用户' },
+    issue: { id: Number(row.issue_id), title: row.issue_title, status: row.issue_status },
+    comment: row.comment_id ? { id: Number(row.comment_id), excerpt: makeExcerpt(row.comment_body || '', 160) } : null,
+    createdAt: Number(row.created_at),
+    readAt: row.read_at ? Number(row.read_at) : null
+  }));
+  return json({ notifications, unreadCount: await countVisibleUnreadNotifications(env, auth), hasMore });
+}
+
+/** POST /api/notifications/read —— 打开消息中心后，将自己的全部通知标为已读 */
+async function handleReadNotifications(request, env) {
+  const auth = await getAuth(request, env);
+  if (!auth) return fail(401, '请先登录后再继续。');
+  if (!sameOrigin(request)) return fail(403, '跨站请求被拒绝。');
+  const now = nowMs();
+  await env.DB.prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL').bind(now, auth.user.id).run();
+  return json({ ok: true, readAt: now, unreadCount: 0 });
 }
 
 /* ============================================================
@@ -1699,6 +1784,9 @@ async function route(request, env) {
     if (!Number.isSafeInteger(imageId) || imageId < 1) return fail(404, '图片不存在。');
     return handleGetResourceImage(request, env, imageId);
   }
+  if (path === '/api/notifications/unread-count' && method === 'GET') return handleUnreadNotificationCount(request, env);
+  if (path === '/api/notifications' && method === 'GET') return handleListNotifications(request, env);
+  if (path === '/api/notifications/read' && method === 'POST') return handleReadNotifications(request, env);
   const roleMatch = path.match(/^\/api\/admin\/users\/(\d+)\/role$/);
   if (roleMatch && method === 'POST') {
     const targetId = Number(roleMatch[1]);
