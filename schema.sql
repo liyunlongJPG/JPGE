@@ -144,16 +144,36 @@ CREATE INDEX IF NOT EXISTS idx_comments_issue ON comments(issue_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_comments_author ON comments(author_id);
 CREATE INDEX IF NOT EXISTS idx_comments_parent ON comments(parent_comment_id);
 
--- 消息中心：评论、回复以及议题关闭/重新开启通知。
+-- 全站信：delivery=inbox 投递到每人消息中心；delivery=popup 由在线登录用户弹窗确认。
+CREATE TABLE IF NOT EXISTS broadcasts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL CHECK (length(title) > 0 AND length(title) <= 50),
+  body TEXT NOT NULL CHECK (length(body) > 0 AND length(body) <= 1000),
+  delivery TEXT NOT NULL CHECK (delivery IN ('inbox', 'popup')),
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_broadcasts_delivery ON broadcasts(delivery, created_at, id);
+
+CREATE TABLE IF NOT EXISTS broadcast_receipts (
+  broadcast_id INTEGER NOT NULL REFERENCES broadcasts(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  seen_at INTEGER NOT NULL,
+  PRIMARY KEY (broadcast_id, user_id)
+);
+
+-- 消息中心：评论、回复、议题状态操作及全站信（系统类型）。
 CREATE TABLE IF NOT EXISTS notifications (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  issue_id INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+  issue_id INTEGER REFERENCES issues(id) ON DELETE CASCADE,
   comment_id INTEGER REFERENCES comments(id) ON DELETE SET NULL,
-  type TEXT NOT NULL CHECK (type IN ('comment', 'reply', 'closed', 'reopened')),
+  broadcast_id INTEGER REFERENCES broadcasts(id) ON DELETE CASCADE,
+  type TEXT NOT NULL CHECK (type IN ('comment', 'reply', 'closed', 'reopened', 'broadcast')),
   created_at INTEGER NOT NULL,
-  read_at INTEGER
+  read_at INTEGER,
+  CHECK (type = 'broadcast' OR issue_id IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_notifications_unread ON notifications(user_id, read_at, id DESC);
