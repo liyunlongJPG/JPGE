@@ -877,6 +877,8 @@ function mapIssueRow(row) {
     closedAt: row.closed_at || null,
     hiddenAt: row.hidden_at || null,
     adminTag: row.admin_tag || '',
+    likeCount: Number(row.like_count) || 0,
+    likedByMe: Boolean(row.liked_by_me),
     author: { id: row.author_id, displayName: row.author_name, role: row.author_role, avatarVersion: row.author_avatar_version ? Number(row.author_avatar_version) : null },
     closedBy: row.closed_by_id ? { id: row.closed_by_id, displayName: row.closed_by_name } : null,
     hiddenBy: row.hidden_by_id ? { id: row.hidden_by_id, displayName: row.hidden_by_name } : null,
@@ -969,13 +971,15 @@ async function handleListIssues(request, env) {
             (SELECT av.updated_at FROM avatar_objects av WHERE av.user_id = u.id) AS author_avatar_version,
             CASE WHEN u.role = 'admin' THEN 'site_admin' WHEN ma.user_id IS NOT NULL THEN 'admin' ELSE 'member' END AS author_role,
             h.id AS hidden_by_id, h.display_name AS hidden_by_name,
+            (SELECT COUNT(*) FROM issue_likes il WHERE il.issue_id = i.id) AS like_count,
+            EXISTS(SELECT 1 FROM issue_likes lv WHERE lv.issue_id = i.id AND lv.user_id = ?) AS liked_by_me,
             (SELECT COUNT(*) FROM comments cc WHERE cc.issue_id = i.id) AS comment_count
      FROM issues i JOIN users u ON u.id = i.author_id
      LEFT JOIN moderator_appointments ma ON ma.user_id = u.id
      LEFT JOIN users h ON h.id = i.hidden_by${whereSql}
      ORDER BY ${orderBy}
      LIMIT ? OFFSET ?`
-  ).bind(...filterBinds, limit, offset).all();
+  ).bind(auth ? Number(auth.user.id) : 0, ...filterBinds, limit, offset).all();
   const issues = (listResult.results || []).map((row) => {
     const full = mapIssueRow(row);
     return {
@@ -984,6 +988,8 @@ async function handleListIssues(request, env) {
       excerpt: makeExcerpt(full.body),
       status: full.status,
       adminTag: full.adminTag,
+      likeCount: full.likeCount,
+      likedByMe: full.likedByMe,
       hiddenAt: full.hiddenAt,
       hiddenBy: full.hiddenBy,
       createdAt: full.createdAt,
@@ -1008,7 +1014,7 @@ async function handleListIssues(request, env) {
   });
 }
 
-async function loadIssueById(env, issueId) {
+async function loadIssueById(env, issueId, viewerId = 0) {
   const row = await env.DB.prepare(
     `SELECT i.id, i.title, i.body, i.status, i.admin_tag, i.created_at, i.updated_at, i.closed_at, i.hidden_at,
             u.id AS author_id, u.display_name AS author_name,
@@ -1016,6 +1022,8 @@ async function loadIssueById(env, issueId) {
             CASE WHEN u.role = 'admin' THEN 'site_admin' WHEN ma.user_id IS NOT NULL THEN 'admin' ELSE 'member' END AS author_role,
             c.id AS closed_by_id, c.display_name AS closed_by_name,
             h.id AS hidden_by_id, h.display_name AS hidden_by_name,
+            (SELECT COUNT(*) FROM issue_likes il WHERE il.issue_id = i.id) AS like_count,
+            EXISTS(SELECT 1 FROM issue_likes lv WHERE lv.issue_id = i.id AND lv.user_id = ?) AS liked_by_me,
             (SELECT COUNT(*) FROM comments cc WHERE cc.issue_id = i.id) AS comment_count
      FROM issues i
      JOIN users u ON u.id = i.author_id
@@ -1023,19 +1031,86 @@ async function loadIssueById(env, issueId) {
      LEFT JOIN users c ON c.id = i.closed_by
      LEFT JOIN users h ON h.id = i.hidden_by
      WHERE i.id = ?`
-  ).bind(issueId).first();
+  ).bind(viewerId, issueId).first();
   return row ? mapIssueRow(row) : null;
 }
 
 /** GET /api/issues/:id —— 只加载单个议题的详情，不返回回复列表 */
 async function handleIssueDetail(request, env, issueId) {
-  const issue = await loadIssueById(env, issueId);
+  const auth = await getAuth(request, env);
+  const issue = await loadIssueById(env, issueId, auth ? Number(auth.user.id) : 0);
   if (!issue) return fail(404, '这个议题已经不存在了。');
   if (issue.hiddenAt) {
-    const auth = await getAuth(request, env);
     if (!auth || !isModerator(auth.user)) return fail(404, '这个议题已经不存在了。');
   }
   return json({ issue });
+}
+
+/** POST /api/issues/:id/like —— 登录用户点赞或取消点赞；重复请求不会重复计数 */
+async function handleToggleIssueLike(request, env, issueId) {
+  const auth = await getAuth(request, env);
+  if (!auth) return fail(401, '请先登录后再点赞。');
+  if (!sameOrigin(request)) return fail(403, '跨站请求被拒绝。');
+  const issue = await env.DB.prepare('SELECT id, hidden_at FROM issues WHERE id = ?').bind(issueId).first();
+  if (!issue || (issue.hidden_at && !isModerator(auth.user))) return fail(404, '这个议题已经不存在了。');
+  const now = nowMs();
+  let liked = false;
+  const inserted = await env.DB.prepare(
+    'INSERT OR IGNORE INTO issue_likes (issue_id, user_id, created_at) VALUES (?, ?, ?)'
+  ).bind(issueId, auth.user.id, now).run();
+  if (Number(inserted.meta.changes) > 0) liked = true;
+  else await env.DB.prepare('DELETE FROM issue_likes WHERE issue_id = ? AND user_id = ?').bind(issueId, auth.user.id).run();
+  const row = await env.DB.prepare('SELECT COUNT(*) AS count FROM issue_likes WHERE issue_id = ?').bind(issueId).first();
+  return json({ ok: true, issueId, liked, likeCount: Number(row && row.count) || 0 });
+}
+
+/**
+ * GET /api/issues/hot —— 当前热议推荐。
+ * 综合点赞(3分)、评论(2分/条)、独立评论人数(1.5分/人)，结合开放状态与最近互动时间衰减。
+ */
+async function handleHotIssues(request, env) {
+  const url = new URL(request.url);
+  const rawLimit = Number.parseInt(url.searchParams.get('limit') || '5', 10);
+  const limit = Number.isFinite(rawLimit) ? Math.min(10, Math.max(1, rawLimit)) : 5;
+  const now = nowMs();
+  const auth = await getAuth(request, env);
+  const viewerId = auth ? Number(auth.user.id) : 0;
+  const result = await env.DB.prepare(
+    `SELECT i.id, i.title, i.status, i.created_at, i.updated_at,
+            u.id AS author_id, u.display_name AS author_name,
+            (SELECT COUNT(*) FROM issue_likes il WHERE il.issue_id = i.id) AS like_count,
+            (SELECT COALESCE(MAX(il.created_at), 0) FROM issue_likes il WHERE il.issue_id = i.id) AS last_like_at,
+            EXISTS(SELECT 1 FROM issue_likes lv WHERE lv.issue_id = i.id AND lv.user_id = ?) AS liked_by_me,
+            (SELECT COUNT(*) FROM comments c WHERE c.issue_id = i.id) AS comment_count,
+            (SELECT COUNT(DISTINCT c.author_id) FROM comments c WHERE c.issue_id = i.id) AS commenter_count,
+            (SELECT COALESCE(MAX(c.created_at), 0) FROM comments c WHERE c.issue_id = i.id) AS last_comment_at
+     FROM issues i JOIN users u ON u.id = i.author_id
+     WHERE i.hidden_at IS NULL`
+  ).bind(viewerId).all();
+  const ranked = (result.results || []).map((row) => {
+    const likeCount = Number(row.like_count) || 0;
+    const commentCount = Number(row.comment_count) || 0;
+    const commenterCount = Number(row.commenter_count) || 0;
+    const lastActivity = Math.max(Number(row.last_comment_at) || 0, Number(row.last_like_at) || 0, Number(row.updated_at) || 0, Number(row.created_at) || 0);
+    const idleHours = Math.max(0, now - lastActivity) / 3600000;
+    const engagement = likeCount * 3 + commentCount * 2 + Math.min(commenterCount, commentCount) * 1.5;
+    const recencyDecay = Math.pow(1 + idleHours / 24, -0.45);
+    const statusWeight = row.status === 'open' ? 1 : 0.75;
+    const score = (engagement + 1) * recencyDecay * statusWeight;
+    return {
+      id: row.id,
+      title: row.title,
+      status: row.status,
+      likeCount,
+      likedByMe: Boolean(row.liked_by_me),
+      commentCount,
+      author: { id: row.author_id, displayName: row.author_name },
+      hotScore: Math.round(score * 1000) / 1000,
+      _score: score,
+      _lastActivity: lastActivity
+    };
+  }).sort((a, b) => b._score - a._score || b._lastActivity - a._lastActivity || b.likeCount - a.likeCount || b.commentCount - a.commentCount || b.id - a.id).slice(0, limit);
+  return json({ issues: ranked.map(({ _score, _lastActivity, ...item }) => item), generatedAt: now });
 }
 
 /** GET /api/issues/:id/comments —— 按议题按需加载该议题的全部留言与嵌套回复 */
@@ -1151,7 +1226,8 @@ async function handlePublicProfile(request, env, userId) {
                WHERE c.author_id = ? AND (i.hidden_at IS NULL OR ? = 1)) AS comments`
     ).bind(userId, hiddenFlag, userId, hiddenFlag),
     env.DB.prepare(
-      `SELECT id, title, status, admin_tag, hidden_at, created_at
+      `SELECT id, title, status, admin_tag, hidden_at, created_at,
+              (SELECT COUNT(*) FROM issue_likes il WHERE il.issue_id = issues.id) AS like_count
        FROM issues WHERE author_id = ? AND (hidden_at IS NULL OR ? = 1)
        ORDER BY created_at DESC, id DESC LIMIT 5`
     ).bind(userId, hiddenFlag),
@@ -1172,7 +1248,7 @@ async function handlePublicProfile(request, env, userId) {
       createdAt: user.created_at,
       stats: { issues: Number(statsRow.issues) || 0, comments: Number(statsRow.comments) || 0 },
       recentIssues: (issuesResult.results || []).map((row) => ({
-        id: row.id, title: row.title, status: row.status, adminTag: row.admin_tag || '', hiddenAt: row.hidden_at || null, createdAt: row.created_at
+        id: row.id, title: row.title, status: row.status, adminTag: row.admin_tag || '', hiddenAt: row.hidden_at || null, createdAt: row.created_at, likeCount: Number(row.like_count) || 0
       })),
       recentComments: (commentsResult.results || []).map((row) => ({
         id: row.id, issueId: row.issue_id, issueTitle: row.issue_title, body: row.body,
@@ -1947,6 +2023,7 @@ async function route(request, env) {
     if (!Number.isSafeInteger(userId) || userId < 1) return fail(404, '没有找到这个用户。');
     return handlePublicProfile(request, env, userId);
   }
+  if (path === '/api/issues/hot' && method === 'GET') return handleHotIssues(request, env);
   const issueMatch = path.match(/^\/api\/issues\/(\d+)$/);
   if (issueMatch && method === 'GET') {
     const issueId = Number(issueMatch[1]);
@@ -1958,7 +2035,7 @@ async function route(request, env) {
     if (!Number.isSafeInteger(issueId) || issueId < 1) return fail(404, '这个帖子已经不存在了。');
     return handleDeleteIssue(request, env, issueId);
   }
-  const match = path.match(/^\/api\/issues\/(\d+)\/(comments|close|reopen|hide|unhide|delete|tag)$/);
+  const match = path.match(/^\/api\/issues\/(\d+)\/(comments|close|reopen|hide|unhide|delete|tag|like)$/);
   if (match) {
     const issueId = Number(match[1]);
     if (!Number.isSafeInteger(issueId) || issueId < 1) return fail(404, '这个议题已经不存在了。');
@@ -1970,6 +2047,7 @@ async function route(request, env) {
     if (match[2] === 'unhide' && method === 'POST') return handleSetIssueHidden(request, env, issueId, false);
     if (match[2] === 'delete' && method === 'POST') return handleDeleteIssue(request, env, issueId);
     if (match[2] === 'tag' && method === 'POST') return handleSetIssueTag(request, env, issueId);
+    if (match[2] === 'like' && method === 'POST') return handleToggleIssueLike(request, env, issueId);
   }
   return fail(404, '接口不存在。');
 }
