@@ -144,6 +144,15 @@ CREATE INDEX IF NOT EXISTS idx_comments_issue ON comments(issue_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_comments_author ON comments(author_id);
 CREATE INDEX IF NOT EXISTS idx_comments_parent ON comments(parent_comment_id);
 
+-- 议题点赞：每个登录用户对每个议题最多一个赞。
+CREATE TABLE IF NOT EXISTS issue_likes (
+  issue_id INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (issue_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_issue_likes_user ON issue_likes(user_id, issue_id);
+
 -- 全站信：delivery=inbox 投递到每人消息中心；delivery=popup 由在线登录用户弹窗确认。
 CREATE TABLE IF NOT EXISTS broadcasts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
